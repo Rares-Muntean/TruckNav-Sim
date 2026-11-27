@@ -1,0 +1,91 @@
+.category-wrapper {
+    gap: 0.6rem;
+
+    &.content-timeline {
+        height: $sheet-view-content-height;
+    }
+}
+
+.view-content {
+    height: 100%;
+}
+
+.stops-timeline {
+    display: flex;
+    flex-direction: column;
+
+    transform: translateZ(0);
+    overflow-y: auto;
+
+    @include scrollbar-wrapper-design;
+
+    gap: 0.4rem;
+}
+
+.timeline-stop-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.timeline-separator {
+    width: 1px;
+    height: 1rem;
+    background-color: $white-font-text-muted;
+    opacity: 0.2;
+}
+
+.location-data {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+
+    line-height: 1.2;
+
+    .data-pill {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 1.4rem;
+    }
+
+    .city-country {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+    }
+
+    .detail {
+        font-size: 1.4rem;
+        color: $white-font-text-muted;
+    }
+}
+
+.icon-city-wrapper {
+    display: flex;
+    gap: 0.8rem;
+}
+
+.icon-wrapper {
+    display: flex;
+    align-items: center;
+
+    width: 2.4rem;
+
+    background-color: $primaryLightButtonColor;
+    padding: 4px;
+    border-radius: $default-border-radius;
+
+    .icon {
+        width: 1.6rem;
+        height: 1.6rem;
+        background-color: var(--theme-color);
+    }
+}
+
+.separator-wrapper {
+    display: flex;
+    justify-content: center;
+
+    width: 2.4rem;
+}

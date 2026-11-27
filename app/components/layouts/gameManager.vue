@@ -537,40 +537,32 @@ const isModActive = (modId: string) => {
                     </template>
 
                     <template v-else>
-                        <div class="middle-wrapper">
-                            <div class="middle-icon-wrapper">
+                        <MiddleEmptyState
+                            :title="t('documentation.baseMapRequired')"
+                            :description="t('documentation.downloadMapData')"
+                        >
+                            <template #icon>
                                 <Icon
                                     name="lucide:map-plus"
-                                    size="80"
+                                    :size="80"
                                     class="middle-icon"
                                 />
-                            </div>
+                            </template>
 
-                            <div class="bottom-text">
-                                <div class="header-wrapper">
-                                    <span class="header">{{
-                                        t("documentation.baseMapRequired")
-                                    }}</span>
-                                    <InfoBox
-                                        position="left"
-                                        type="note"
-                                        class="info-box"
-                                    >
-                                        <template #content>
-                                            <p>
-                                                {{
-                                                    t("common.companionActive")
-                                                }}.
-                                            </p>
-                                        </template>
-                                    </InfoBox>
-                                </div>
-
-                                <span class="sub-header">
-                                    {{ t("documentation.downloadMapData") }}.
-                                </span>
-                            </div>
-                        </div>
+                            <template #info-box>
+                                <InfoBox
+                                    position="left"
+                                    type="note"
+                                    class="info-box"
+                                >
+                                    <template #content>
+                                        <p>
+                                            {{ t("common.companionActive") }}.
+                                        </p>
+                                    </template>
+                                </InfoBox>
+                            </template>
+                        </MiddleEmptyState>
                     </template>
                 </div>
             </AnimTransition>

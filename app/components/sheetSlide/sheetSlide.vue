@@ -26,7 +26,6 @@ const props = withDefaults(
     },
 );
 
-const { distanceUnit } = useUnitConversion();
 const { t } = useTranslations();
 
 const emit = defineEmits<{
@@ -40,6 +39,8 @@ const controls = useDragControls();
 const progressBarRef = ref<HTMLElement | null>(null);
 const stopsTimelineRef = ref<HTMLElement | null>(null);
 const countdown = ref(0);
+
+const activeView = ref<"stops" | "routes">("routes");
 
 let progressAnim: ReturnType<typeof animate> | null = null;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -189,6 +190,12 @@ const handleDragEnd = (_event: PointerEvent, info: PanInfo) => {
     }
 };
 
+const changeView = (view: typeof activeView.value) => {
+    activeView.value = view;
+
+    console.log(activeView.value);
+};
+
 const handleAddStopClick = () => {
     onToggleSheetHidden();
     emit("update:addStopClicked");
@@ -239,142 +246,82 @@ const handleStartOrResume = () => {
                 </div>
 
                 <div class="top-row">
-                    <div class="full-stats">
-                        <div class="stat-block">
-                            <div v-if="isRouteActive" class="route-info">
-                                <div class="route-distance-wrapper">
-                                    <span>{{ routeDistanceConverted }}</span>
-                                    <span class="unit">{{ distanceUnit }}</span>
-                                </div>
+                    <div class="slide-sheet-pills">
+                        <div class="nav-btns-wrapper">
+                            <button
+                                @pointerdown.stop
+                                v-press
+                                class="nav-btn dark full-width sheet-nav-pill"
+                                :class="{ active: activeView === 'stops' }"
+                                v-on:click="changeView('stops')"
+                            >
+                                <Icon
+                                    name="lucide:waypoints"
+                                    size="16"
+                                    class="icon"
+                                />
+                                <span>{{ t("sheetSlide.stops") }}</span>
+                            </button>
 
-                                <div>·</div>
+                            <button
+                                @pointerdown.stop
+                                v-press
+                                class="nav-btn dark full-width sheet-nav-pill"
+                                :class="{ active: activeView === 'routes' }"
+                                v-on:click="changeView('routes')"
+                            >
+                                <Icon
+                                    name="lucide:route"
+                                    size="16"
+                                    class="icon"
+                                />
+                                <span>{{ t("sheetSlide.routes") }}</span>
+                            </button>
 
-                                <div class="route-distance-flex">
-                                    <div class="route-distance-wrapper">
-                                        <span>{{ routeEtaHours }}</span>
-                                        <span class="unit white">h</span>
-                                    </div>
-
-                                    <div class="route-distance-wrapper">
-                                        <span>{{ routeEtaMinutes }}</span>
-                                        <span class="unit white">m</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <template v-else>
-                                <span class="free-roam">{{
-                                    t("common.freeRoam")
-                                }}</span>
-                            </template>
+                            <button
+                                @pointerdown.stop
+                                v-press
+                                class="nav-btn dark full-width sheet-nav-pill wip"
+                                v-on:click=""
+                            >
+                                <Icon
+                                    name="lucide:construction"
+                                    size="16"
+                                    class="icon"
+                                />
+                                <span>Soon</span>
+                            </button>
                         </div>
                     </div>
 
-                    <div>
-                        <button
-                            v-press
-                            @click="emit('update:isSheetHidden', true)"
-                            class="nav-btn dark icon-close"
-                        >
-                            <Icon name="lucide:x" size="20" class="icon" />
-                        </button>
-                    </div>
+                    <button
+                        v-press
+                        @click="emit('update:isSheetHidden', true)"
+                        class="nav-btn dark icon-close"
+                    >
+                        <Icon name="lucide:x" size="20" class="icon" />
+                    </button>
                 </div>
             </div>
 
             <div class="small-separator"></div>
 
             <div class="sheet-content">
-                <div class="category-wrapper content-timeline">
-                    <p class="category-title small">
-                        {{ t("common.stopsTimeline") }}
-                    </p>
+                <div class="view-content">
+                    <AnimTransition type="view">
+                        <StopsView
+                            v-show="activeView === 'stops'"
+                            :key="activeView"
+                            :stops-names="stopsNames"
+                        />
+                    </AnimTransition>
 
                     <AnimTransition type="view">
-                        <AnimTransitionGroup
-                            type="turnCard"
-                            v-if="stopsNames.length > 0"
-                            ref="stopsTimelineRef"
-                            class="stops-timeline"
-                            @pointerdown.stop
-                        >
-                            <div
-                                v-for="(data, index) in stopsNames"
-                                :key="
-                                    data.city + '-' + data.country + '-' + index
-                                "
-                                class="timeline-stop-item"
-                            >
-                                <div class="location-data">
-                                    <div class="icon-city-wrapper">
-                                        <div class="icon-wrapper">
-                                            <AnimTransition type="ticker">
-                                                <Icon
-                                                    v-if="index === 0"
-                                                    name="lucide:warehouse"
-                                                    class="icon"
-                                                />
-                                                <Icon
-                                                    v-else-if="
-                                                        index ===
-                                                        stopsNames.length - 1
-                                                    "
-                                                    name="lucide:flag-triangle-right"
-                                                    class="icon"
-                                                />
-                                                <Icon
-                                                    v-else
-                                                    name="lucide:circle-small"
-                                                    class="icon"
-                                                />
-                                            </AnimTransition>
-                                        </div>
-
-                                        <div class="city-country">
-                                            <span>{{ data.city }}</span>
-                                            <div class="data-pill">
-                                                <span>{{ data.country }}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div
-                                    v-if="index < stopsNames.length - 1"
-                                    class="separator-wrapper"
-                                >
-                                    <div class="timeline-separator" />
-                                </div>
-                            </div>
-                        </AnimTransitionGroup>
-
-                        <template v-else>
-                            <div class="middle-wrapper">
-                                <div class="middle-icon-wrapper">
-                                    <Icon
-                                        name="lucide:compass"
-                                        size="50"
-                                        class="middle-icon"
-                                    />
-                                </div>
-
-                                <div class="bottom-text">
-                                    <div class="header-wrapper">
-                                        <span class="header">{{
-                                            t("documentation.openRoad")
-                                        }}</span>
-                                    </div>
-
-                                    <span class="sub-header">
-                                        {{
-                                            t(
-                                                "documentation.openRoadDescription",
-                                            )
-                                        }}.
-                                    </span>
-                                </div>
-                            </div>
-                        </template>
+                        <RouteView
+                            :is-route-active="isRouteActive"
+                            v-show="activeView === 'routes'"
+                            :key="activeView"
+                        />
                     </AnimTransition>
                 </div>
 
@@ -470,5 +417,5 @@ const handleStartOrResume = () => {
 <style
     lang="scss"
     scoped
-    src="~/assets/scss/scoped/navigation/sheetSlide.scss"
+    src="~/assets/scss/scoped/sheetSlide/sheetSlide.scss"
 ></style>
