@@ -16,6 +16,7 @@ const props = withDefaults(
 
 const { specialJob } = useEtsTelemetry();
 const { t } = useTranslations();
+const { activeSettings } = useSettings();
 
 const MEDIA_QUERY = "(orientation: landscape), (min-width: 768px)";
 const isSidePanel = ref(false);
@@ -33,6 +34,15 @@ onMounted(() => {
         mediaQueryList.removeEventListener("change", handler);
     });
 });
+
+const currentRouteIcon = computed(() => {
+    if (activeSettings.value.routeMode === "best") return "lucide:zap";
+    if (activeSettings.value.routeMode === "shortest") return "lucide:ruler";
+    if (activeSettings.value.routeMode === "scenic")
+        return "lucide:mountain-snow";
+
+    return "lucide:flag-triangle-left";
+});
 </script>
 
 <template>
@@ -41,7 +51,7 @@ onMounted(() => {
         class="compact-trip-progress"
         :class="{ 'special-cargo': specialJob }"
     >
-        <div></div>
+        <Icon :name="currentRouteIcon" />
 
         <AnimTransition type="ticker">
             <template v-if="isRouteActive">
