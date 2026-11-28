@@ -76,8 +76,7 @@ const { loadLocationData, findDestinationCoords, mapScaleConfig } =
 const { isElectron, isMobile, isWeb } = usePlatform();
 
 // Graph manipulation
-const { loading, progress, adjacency, nodeCoords, initializeGraphData } =
-    useGraphSystem();
+const { loading, progress, nodeCoords, initializeGraphData } = useGraphSystem();
 
 const { kmToUserUnits, distanceUnit } = useUnitConversion();
 
@@ -121,13 +120,7 @@ const {
     nextTurnDistance,
     clearAlternativeRoutes,
     routeOptions,
-} = useRouteController(
-    map,
-    adjacency,
-    nodeCoords,
-    stopNavigationMode,
-    isNavigating,
-);
+} = useRouteController(map, nodeCoords, stopNavigationMode, isNavigating);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();

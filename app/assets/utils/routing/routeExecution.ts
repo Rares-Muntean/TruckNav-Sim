@@ -1,5 +1,15 @@
-import type { CalcMultiRoutePayload, RoadEdge, TripSegment } from "~/types";
-import { getRadianAngleDiff, radianToCompassDegrees } from "../map/maths";
+import type {
+    CalcMultiRoutePayload,
+    NodeIndexItem,
+    RoadEdge,
+    TripSegment,
+} from "~/types";
+import {
+    getBearing,
+    getRadianAngleDiff,
+    getSquaredDist,
+    radianToCompassDegrees,
+} from "../map/maths";
 import type { TypedNodeCoordsMap } from "./TypedNodeCoordsMap";
 import { calculateRoute } from "./algorithm";
 import {
@@ -9,6 +19,7 @@ import {
     type WorkerCityArea,
 } from "./routeStats";
 import type { RouteMode } from "~/composables/Settings";
+import type RBush from "rbush";
 
 const MAX_ALLOWED_TURN_ANGLE_RAD = 2.4;
 
@@ -163,6 +174,158 @@ export function calculateSingleTripSegment(
             ? radianToCompassDegrees(lastRoad.hIn)
             : 0,
     };
+}
+
+function projectPointToSegment(
+    p: [number, number],
+    v: [number, number],
+    w: [number, number],
+): [number, number] {
+    const l2 = getSquaredDist(v, w);
+    if (l2 === 0) return [v[0], v[1]];
+    let t =
+        ((p[0] - v[0]) * (w[0] - v[0]) + (p[1] - v[1]) * (w[1] - v[1])) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return [v[0] + t * (w[0] - v[0]), v[1] + t * (w[1] - v[1])];
+}
+
+export function getClosestNodes(
+    target: [number, number],
+    limit = 5,
+    radiusDeg = 0.02,
+    nodeTree: RBush<NodeIndexItem>,
+): number[] {
+    const candidates = nodeTree.search({
+        minX: target[0] - radiusDeg,
+        minY: target[1] - radiusDeg,
+        maxX: target[0] + radiusDeg,
+        maxY: target[1] + radiusDeg,
+    });
+
+    if (candidates.length === 0) return [];
+
+    return candidates
+        .map((item) => ({
+            id: item.id,
+            dist: getSquaredDist(target, item.coord),
+        }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, limit)
+        .map((c) => c.id);
+}
+
+/**
+ * Snaps the truck onto the most suitable road edge based on position and heading direction.
+ *
+ * @param truckCoords - Geographic [lng, lat] coordinates of the truck.
+ * @param truckHeading - Compass heading (0 - 360) to match the road's one way direction.
+ * @param searchLimit - Maximum number of nearby nodes to look for (default: 50).
+ * @returns The matched road segment or yard configuration, or null if off-road.
+ */
+export function findBestStartConfiguration(
+    adjacency: Map<number, RoadEdge[]>,
+    nodeCoords: TypedNodeCoordsMap,
+    nodeTree: RBush<NodeIndexItem>,
+
+    truckCoords: [number, number],
+    truckHeading: number,
+    searchLimit: number = 50,
+) {
+    if (adjacency.size === 0 || nodeCoords.size === 0) {
+        console.error("CRITICAL: Graph data is empty!");
+        return null;
+    }
+
+    const nearbyNodes = getClosestNodes(
+        truckCoords,
+        searchLimit,
+        0.1,
+        nodeTree,
+    );
+    if (nearbyNodes.length === 0) return null;
+
+    const yardCandidates = getClosestNodes(truckCoords, 10, 0.3, nodeTree);
+
+    let bestEdge = null;
+    let minScore = Infinity;
+
+    for (const fromNodeId of nearbyNodes) {
+        const neighbors = adjacency.get(fromNodeId);
+        const fromPos = nodeCoords.get(fromNodeId);
+        if (!neighbors || !fromPos) continue;
+
+        for (const edge of neighbors) {
+            const toPos = nodeCoords.get(edge.to);
+            if (!toPos) continue;
+
+            let roadBearing = getBearing(fromPos, toPos);
+
+            let diff = Math.abs(truckHeading - roadBearing);
+            if (diff > 180) diff = 360 - diff;
+
+            const isOpposite = diff > 90;
+            const trueDiff = isOpposite ? 180 - diff : diff;
+            if (trueDiff > 45) continue;
+
+            const visualRoadBearing = isOpposite
+                ? (roadBearing + 180) % 360
+                : roadBearing;
+
+            const projected = projectPointToSegment(
+                truckCoords,
+                fromPos,
+                toPos,
+            );
+            const distSq = getSquaredDist(truckCoords, projected);
+            const distKm = Math.sqrt(distSq) * 111;
+
+            const headingPenalty = Math.pow(trueDiff / 90, 2) * 0.1;
+            const directionPenalty = isOpposite ? 0.5 : 0;
+
+            const score = distKm + headingPenalty + directionPenalty;
+
+            if (score < minScore) {
+                minScore = score;
+                bestEdge = {
+                    type: "road",
+                    fromId: fromNodeId,
+                    toId: edge.to,
+                    projectedCoords: projected,
+                    bearing: visualRoadBearing,
+                };
+            }
+        }
+    }
+
+    if (bestEdge) return bestEdge;
+
+    let closestNodeId: number | null = null;
+    let minNodeDist = Infinity;
+
+    for (const nodeId of yardCandidates) {
+        const nodePos = nodeCoords.get(nodeId);
+        if (!nodePos) continue;
+
+        const distSq = getSquaredDist(truckCoords, nodePos);
+        if (distSq < minNodeDist) {
+            minNodeDist = distSq;
+            closestNodeId = nodeId;
+        }
+    }
+
+    if (closestNodeId !== null) {
+        const nodePos = nodeCoords.get(closestNodeId);
+        if (!nodePos) return;
+
+        return {
+            type: "yard",
+            fromId: closestNodeId,
+            toId: closestNodeId,
+            projectedCoords: nodePos,
+        };
+    }
+
+    return null;
 }
 
 /**

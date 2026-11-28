@@ -1,12 +1,7 @@
 import { ref } from "vue";
-import RBush from "rbush";
 import { loadGraph } from "~/assets/utils/routing/clientGraph";
-import type { NodeIndexItem, RoadEdge } from "~/types";
-import { getSquaredDist } from "~/assets/utils/map/maths";
 
-const adjacency = new Map<number, RoadEdge[]>();
 const nodeCoords = new Map<number, [number, number]>();
-const nodeTree = new RBush<NodeIndexItem>();
 
 const loading = ref(true);
 const progress = ref(0);
@@ -18,30 +13,6 @@ export function useGraphSystem() {
 
     const sleep = (ms: number) =>
         new Promise((resolve) => setTimeout(resolve, ms));
-
-    function getClosestNodes(
-        target: [number, number],
-        limit = 5,
-        radiusDeg = 0.02,
-    ): number[] {
-        const candidates = nodeTree.search({
-            minX: target[0] - radiusDeg,
-            minY: target[1] - radiusDeg,
-            maxX: target[0] + radiusDeg,
-            maxY: target[1] + radiusDeg,
-        });
-
-        if (candidates.length === 0) return [];
-
-        return candidates
-            .map((item) => ({
-                id: item.id,
-                dist: getSquaredDist(target, item.coord),
-            }))
-            .sort((a, b) => a.dist - b.dist)
-            .slice(0, limit)
-            .map((c) => c.id);
-    }
 
     const initializeGraphData = async () => {
         loading.value = true;
@@ -61,9 +32,7 @@ export function useGraphSystem() {
             const graphF32 = new Float32Array(graphBuffer);
             const geometryF32 = new Float32Array(geometryBuffer);
 
-            adjacency.clear();
             nodeCoords.clear();
-            nodeTree.clear();
 
             const uniqueNodes = new Map<
                 number,
@@ -78,33 +47,8 @@ export function useGraphSystem() {
             for (let i = startOffset; i < graphF32.length; i += stride) {
                 const u = graphF32[i]!;
                 const v = graphF32[i + 1]!;
-                const weight = graphF32[i + 2]!;
-                const hIn = graphF32[i + 3]!;
-                const hOut = graphF32[i + 4]!;
-                const isFerry = graphF32[i + 5] === 1;
-                const requiredDlc = graphF32[i + 6]!;
-                const vPrefabId = graphF32[i + 7]!;
                 const startIndex = graphF32[i + 8]!;
                 const pointCount = graphF32[i + 9]!;
-                const maneuverType = graphF32[i + 10]!;
-                const exitNumber = graphF32[i + 11]!;
-                const roadTier = isV2 ? graphF32[i + 12]! : 0;
-
-                if (!adjacency.has(u)) adjacency.set(u, []);
-                adjacency.get(u)!.push({
-                    to: v,
-                    weight: weight,
-                    hIn: hIn,
-                    hOut: hOut,
-                    isFerry: isFerry,
-                    requiredDlc: requiredDlc,
-                    vPrefabId: vPrefabId,
-                    startIndex,
-                    pointCount,
-                    maneuverType,
-                    exitNumber,
-                    roadTier,
-                });
 
                 if (!uniqueNodes.has(u)) {
                     const lng = geometryF32[startIndex]!;
@@ -134,20 +78,9 @@ export function useGraphSystem() {
             }
             workerNodesCoordsBuffer = flatCoords.buffer;
 
-            const items: NodeIndexItem[] = [];
             for (const node of uniqueNodes.values()) {
                 nodeCoords.set(node.id, [node.lng, node.lat]);
-                items.push({
-                    minX: node.lng,
-                    minY: node.lat,
-                    maxX: node.lng,
-                    maxY: node.lat,
-                    id: node.id,
-                    coord: [node.lng, node.lat],
-                });
             }
-
-            nodeTree.load(items);
 
             progress.value = 100;
             await sleep(200);
@@ -170,9 +103,7 @@ export function useGraphSystem() {
     return {
         loading,
         progress,
-        adjacency,
         nodeCoords,
-        getClosestNodes,
         initializeGraphData,
     };
 }

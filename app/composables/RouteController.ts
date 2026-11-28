@@ -38,14 +38,12 @@ export interface RouteOption {
 
 export const useRouteController = (
     map: Ref<maplibregl.Map | null>,
-    adjacency: Map<number, RoadEdge[]>,
     nodeCoords: Map<number, [number, number]>,
     stopNavigationMode: () => void,
     isNavigating: Ref<boolean>,
 ) => {
     const { getGameLocationName, getWorkerCityData, mapScaleConfig } =
         useCityData();
-    const { getClosestNodes } = useGraphSystem();
     const { settings, activeSettings, updateGlobal, updateProfile } =
         useSettings();
 
@@ -289,7 +287,6 @@ export const useRouteController = (
     ) {
         if (
             tempWaypointLocations.length === 0 ||
-            adjacency.size === 0 ||
             isCalculating.value ||
             !isWorkerReady.value
         ) {
@@ -300,11 +297,12 @@ export const useRouteController = (
         routeFound.value = null;
 
         try {
-            const startConfig = findBestStartConfiguration(
+            const startConfig = await findBestStartConfigurationInWorker(
                 truckCoords,
                 truckHeading,
                 50,
             );
+
             if (!startConfig) {
                 isCalculating.value = false;
                 routeFound.value = false;
@@ -316,19 +314,39 @@ export const useRouteController = (
 
             const waypointsNodeGroups: number[][] = [];
             for (const waypoint of tempWaypointLocations) {
-                let candidates = getClosestNodes(waypoint, 5, 0.001);
+                let candidates = await getClosestNodesInWorker(
+                    waypoint,
+                    5,
+                    0.001,
+                );
 
                 if (candidates.length === 0) {
-                    candidates = getClosestNodes(waypoint, 5, 0.003);
+                    candidates = await getClosestNodesInWorker(
+                        waypoint,
+                        5,
+                        0.003,
+                    );
                 }
                 if (candidates.length === 0) {
-                    candidates = getClosestNodes(waypoint, 5, 0.015);
+                    candidates = await getClosestNodesInWorker(
+                        waypoint,
+                        5,
+                        0.015,
+                    );
                 }
                 if (candidates.length === 0) {
-                    candidates = getClosestNodes(waypoint, 5, 0.05);
+                    candidates = await getClosestNodesInWorker(
+                        waypoint,
+                        5,
+                        0.05,
+                    );
                 }
                 if (candidates.length === 0) {
-                    candidates = getClosestNodes(waypoint, 5, 0.1);
+                    candidates = await getClosestNodesInWorker(
+                        waypoint,
+                        5,
+                        0.1,
+                    );
                 }
 
                 waypointsNodeGroups.push(candidates);
@@ -530,6 +548,80 @@ export const useRouteController = (
     function clearAlternativeRoutes() {
         if (!map.value) return;
         deleteMapLibreData(map.value, "alt-routes");
+    }
+
+    function findBestStartConfigurationInWorker(
+        truckCoords: [number, number],
+        truckHeading: number,
+        searchLimit: number = 50,
+    ): Promise<any> {
+        return new Promise((resolve) => {
+            if (!worker) {
+                resolve(null);
+                return;
+            }
+
+            const requestId = ++nextRequestId;
+
+            const handler = (e: MessageEvent) => {
+                if (
+                    e.data.type === "START_CONFIG_RESULT" &&
+                    e.data.requestId === requestId
+                ) {
+                    worker!.removeEventListener("message", handler);
+                    resolve(e.data.payload);
+                }
+            };
+
+            worker.addEventListener("message", handler);
+
+            worker.postMessage({
+                type: "FIND_START_CONFIG",
+                requestId,
+                payload: {
+                    truckCoords: [truckCoords[0], truckCoords[1]],
+                    truckHeading,
+                    searchLimit,
+                },
+            });
+        });
+    }
+
+    function getClosestNodesInWorker(
+        truckCoords: [number, number],
+        searchLimit = 50,
+        radiusDeg = 0.02,
+    ): Promise<any> {
+        return new Promise((resolve) => {
+            if (!worker) {
+                resolve(null);
+                return;
+            }
+
+            const requestId = ++nextRequestId;
+
+            const handler = (e: MessageEvent) => {
+                if (
+                    e.data.type === "CLOSEST_NODES_RESULT" &&
+                    e.data.requestId === requestId
+                ) {
+                    worker!.removeEventListener("message", handler);
+                    resolve(e.data.payload);
+                }
+            };
+
+            worker.addEventListener("message", handler);
+
+            worker.postMessage({
+                type: "GET_CLOSEST_NODES",
+                requestId,
+                payload: {
+                    target: [truckCoords[0], truckCoords[1]],
+                    searchLimit,
+                    radiusDeg,
+                },
+            });
+        });
     }
 
     function calculateMultiRouteInWorker(
@@ -761,127 +853,6 @@ export const useRouteController = (
             type: "FeatureCollection",
             features: features as any,
         });
-    }
-
-    function projectPointToSegment(
-        p: [number, number],
-        v: [number, number],
-        w: [number, number],
-    ): [number, number] {
-        const l2 = getSquaredDist(v, w);
-        if (l2 === 0) return [v[0], v[1]];
-        let t =
-            ((p[0] - v[0]) * (w[0] - v[0]) + (p[1] - v[1]) * (w[1] - v[1])) /
-            l2;
-        t = Math.max(0, Math.min(1, t));
-        return [v[0] + t * (w[0] - v[0]), v[1] + t * (w[1] - v[1])];
-    }
-
-    /**
-     * Snaps the truck onto the most suitable road edge based on position and heading direction.
-     *
-     * @param truckCoords - Geographic [lng, lat] coordinates of the truck.
-     * @param truckHeading - Compass heading (0 - 360) to match the road's one way direction.
-     * @param searchLimit - Maximum number of nearby nodes to look for (default: 50).
-     * @returns The matched road segment or yard configuration, or null if off-road.
-     */
-    function findBestStartConfiguration(
-        truckCoords: [number, number],
-        truckHeading: number,
-        searchLimit: number = 50,
-    ) {
-        if (adjacency.size === 0 || nodeCoords.size === 0) {
-            console.error("CRITICAL: Graph data is empty!");
-            return null;
-        }
-
-        const nearbyNodes = getClosestNodes(truckCoords, searchLimit, 0.1);
-
-        if (nearbyNodes.length === 0) {
-            return null;
-        }
-
-        let bestEdge = null;
-        let minScore = Infinity;
-
-        for (const fromNodeId of nearbyNodes) {
-            const neighbors = adjacency.get(fromNodeId);
-            const fromPos = nodeCoords.get(fromNodeId);
-            if (!neighbors || !fromPos) continue;
-
-            for (const edge of neighbors) {
-                const toPos = nodeCoords.get(edge.to);
-                if (!toPos) continue;
-
-                let roadBearing = getBearing(fromPos, toPos);
-
-                let diff = Math.abs(truckHeading - roadBearing);
-                if (diff > 180) diff = 360 - diff;
-
-                const isOpposite = diff > 90;
-                const trueDiff = isOpposite ? 180 - diff : diff;
-                if (trueDiff > 45) continue;
-
-                const visualRoadBearing = isOpposite
-                    ? (roadBearing + 180) % 360
-                    : roadBearing;
-
-                const projected = projectPointToSegment(
-                    truckCoords,
-                    fromPos,
-                    toPos,
-                );
-                const distSq = getSquaredDist(truckCoords, projected);
-                const distKm = Math.sqrt(distSq) * 111;
-
-                const headingPenalty = Math.pow(trueDiff / 90, 2) * 0.1;
-                const directionPenalty = isOpposite ? 0.5 : 0;
-
-                const score = distKm + headingPenalty + directionPenalty;
-
-                if (score < minScore) {
-                    minScore = score;
-                    bestEdge = {
-                        type: "road",
-                        fromId: fromNodeId,
-                        toId: edge.to,
-                        projectedCoords: projected,
-                        bearing: visualRoadBearing,
-                    };
-                }
-            }
-        }
-
-        if (bestEdge) return bestEdge;
-
-        const yardCandidates = getClosestNodes(truckCoords, 10, 0.3);
-        let closestNodeId: number | null = null;
-        let minNodeDist = Infinity;
-
-        for (const nodeId of yardCandidates) {
-            const nodePos = nodeCoords.get(nodeId);
-            if (!nodePos) continue;
-
-            const distSq = getSquaredDist(truckCoords, nodePos);
-            if (distSq < minNodeDist) {
-                minNodeDist = distSq;
-                closestNodeId = nodeId;
-            }
-        }
-
-        if (closestNodeId !== null) {
-            const nodePos = nodeCoords.get(closestNodeId);
-            if (!nodePos) return;
-
-            return {
-                type: "yard",
-                fromId: closestNodeId,
-                toId: closestNodeId,
-                projectedCoords: nodePos,
-            };
-        }
-
-        return null;
     }
 
     function drawRouteOnMap(coords: [number, number][]) {
@@ -1352,7 +1323,6 @@ export const useRouteController = (
         handleMultiRouteCalculation,
         findBestWaypointInsertionIndex,
         handleRouteClick,
-        findBestStartConfiguration,
         updateRouteProgress,
         clearRouteState,
         clearAlternativeRoutes,

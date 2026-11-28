@@ -1,15 +1,14 @@
-let adjacency: Map<number, RoadEdge[]> | null = null;
-let nodeCoordsF64: Float64Array | null = null;
-let nodeCoordsMapInstance: TypedNodeCoordsMap | null = null;
-
+import RBush from "rbush";
 import {
     executeMultiRoute,
     finalizeAndSendRouteResult,
+    findBestStartConfiguration,
+    getClosestNodes,
 } from "~/assets/utils/routing/routeExecution";
 import type { WorkerCityArea } from "~/assets/utils/routing/routeStats";
 import { TypedNodeCoordsMap } from "~/assets/utils/routing/TypedNodeCoordsMap";
 import type { MapScaleConfig } from "~/composables/CityData";
-import type { CalcMultiRoutePayload, RoadEdge } from "~/types";
+import type { CalcMultiRoutePayload, NodeIndexItem, RoadEdge } from "~/types";
 
 let cityNodes: WorkerCityArea[] | null = null;
 let geometryF32: Float32Array | null = null;
@@ -18,6 +17,11 @@ let workerScaleConfig: MapScaleConfig = {
     urbanScale: 3,
     hasUkRule: true,
 };
+
+let adjacency: Map<number, RoadEdge[]> | null = null;
+let nodeCoordsF64: Float64Array | null = null;
+let nodeCoordsMapInstance: TypedNodeCoordsMap | null = null;
+const nodeTree = new RBush<NodeIndexItem>();
 
 self.onmessage = async (e: MessageEvent) => {
     const { type, requestId, payload } = e.data;
@@ -39,8 +43,14 @@ self.onmessage = async (e: MessageEvent) => {
             nodeCoordsMapInstance = new TypedNodeCoordsMap(nodeCoordsF64);
 
             adjacency = new Map();
+
             if (cities) cityNodes = cities;
             if (scaleConfig) workerScaleConfig = scaleConfig;
+
+            const uniqueNodes = new Map<
+                number,
+                { id: number; lng: number; lat: number }
+            >();
 
             const isV2 = graphF32[0] === -2; // Checks if it's V2 (The version with the road tier property)
             const startOffset = isV2 ? 4 : 0;
@@ -76,7 +86,35 @@ self.onmessage = async (e: MessageEvent) => {
                     exitNumber,
                     roadTier,
                 });
+
+                if (!uniqueNodes.has(u)) {
+                    const lng = geometryF32[startIndex]!;
+                    const lat = geometryF32[startIndex + 1]!;
+                    uniqueNodes.set(u, { id: u, lng, lat });
+                }
+
+                if (!uniqueNodes.has(v)) {
+                    const lastIdx = startIndex + (pointCount - 1) * 2;
+                    const lng = geometryF32[lastIdx]!;
+                    const lat = geometryF32[lastIdx + 1]!;
+                    uniqueNodes.set(v, { id: v, lng, lat });
+                }
             }
+
+            const items: NodeIndexItem[] = [];
+            for (const node of uniqueNodes.values()) {
+                items.push({
+                    minX: node.lng,
+                    minY: node.lat,
+                    maxX: node.lng,
+                    maxY: node.lat,
+                    id: node.id,
+                    coord: [node.lng, node.lat],
+                });
+            }
+
+            nodeTree.load(items);
+
             self.postMessage({ type: "READY" });
         } catch (err) {
             console.error("Error during INIT_GRAPH inside worker:", err);
@@ -124,5 +162,69 @@ self.onmessage = async (e: MessageEvent) => {
             console.error("Multi-routing worker error:", error);
             self.postMessage({ type: "RESULT", requestId, payload: null });
         }
+    }
+
+    if (type === "FIND_START_CONFIG") {
+        if (!adjacency || !nodeCoordsMapInstance) {
+            self.postMessage({
+                type: "START_CONFIG_RESULT",
+                requestId,
+                payload: null,
+            });
+            return;
+        }
+
+        const { truckCoords, truckHeading, searchLimit } = payload;
+
+        const startConfig = findBestStartConfiguration(
+            adjacency,
+            nodeCoordsMapInstance,
+            nodeTree,
+
+            truckCoords,
+            truckHeading,
+            searchLimit,
+        );
+
+        if (!startConfig) {
+            self.postMessage({
+                type: "START_CONFIG_RESULT",
+                requestId,
+                payload: null,
+            });
+            return;
+        }
+
+        self.postMessage({
+            type: "START_CONFIG_RESULT",
+            requestId,
+            payload: startConfig ?? null,
+        });
+    }
+
+    if (type === "GET_CLOSEST_NODES") {
+        const { target, searchLimit, radiusDeg } = payload;
+
+        const candidates = getClosestNodes(
+            target,
+            searchLimit,
+            radiusDeg,
+            nodeTree,
+        );
+
+        if (!candidates) {
+            self.postMessage({
+                type: "CLOSEST_NODES_RESULT",
+                requestId,
+                payload: null,
+            });
+            return;
+        }
+
+        self.postMessage({
+            type: "CLOSEST_NODES_RESULT",
+            requestId,
+            payload: candidates ?? null,
+        });
     }
 };
