@@ -1,10 +1,31 @@
 <script lang="ts" setup>
 const { t } = useTranslations();
 const { activeSettings, updateProfile } = useSettings();
+const { kmToUserUnits, distanceUnit } = useUnitConversion();
 
-defineProps<{
+const props = defineProps<{
+    routeOptions: RouteOption[];
     isRouteActive: boolean;
 }>();
+
+function getEtaString(mode: RouteMode) {
+    const fallbackOption = props.routeOptions.find((ro) => ro.mode === "best");
+    const currentOption = props.routeOptions.find((ro) => ro.mode === mode);
+
+    const hours = currentOption?.etaHours ?? fallbackOption?.etaHours;
+    const minutes = currentOption?.etaMinutes ?? fallbackOption?.etaMinutes;
+
+    return `${hours}h ${minutes}m`;
+}
+
+function getDistance(mode: RouteMode) {
+    const fallbackOption = props.routeOptions.find((ro) => ro.mode === "best");
+    const currentOption = props.routeOptions.find((ro) => ro.mode === mode);
+
+    const distance = kmToUserUnits(currentOption?.km ?? fallbackOption?.km);
+
+    return `${distance} ${distanceUnit.value}`;
+}
 
 const routeModeCards = computed(() => [
     {
@@ -13,8 +34,8 @@ const routeModeCards = computed(() => [
         description: "Fastest highway route",
         icon: "lucide:zap",
 
-        eta: "6h 40m",
-        distance: "248 mi",
+        eta: getEtaString("best"),
+        distance: getDistance("best"),
     },
     {
         label: "Shortest",
@@ -22,8 +43,8 @@ const routeModeCards = computed(() => [
         description: "Least total distance",
         icon: "lucide:ruler",
 
-        eta: "7h 20m",
-        distance: "230 mi",
+        eta: getEtaString("shortest"),
+        distance: getDistance("shortest"),
     },
     {
         label: "Scenic",
@@ -31,8 +52,8 @@ const routeModeCards = computed(() => [
         description: "Scenic backroads & small towns",
         icon: "lucide:mountain-snow",
 
-        eta: "7h 55m",
-        distance: "268 mi",
+        eta: getEtaString("scenic"),
+        distance: getDistance("scenic"),
     },
 ]);
 
@@ -56,6 +77,7 @@ function changeRouteMode(mode: RouteMode) {
         >
             <div
                 v-for="route in routeModeCards"
+                :key="route.value"
                 class="route-card"
                 :class="{ active: activeSettings.routeMode === route.value }"
                 @click="changeRouteMode(route.value as RouteMode)"

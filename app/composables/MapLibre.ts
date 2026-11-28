@@ -191,7 +191,7 @@ export async function initializeMap(
             collectResourceTiming: false,
             maxBounds: getEtsBounds(),
 
-            pixelRatio: Math.min(window.devicePixelRatio, 1.4),
+            pixelRatio: Math.min(window.devicePixelRatio, 1.6),
 
             maxTileCacheSize: 250,
         },
@@ -209,7 +209,7 @@ export async function initializeMap(
             collectResourceTiming: false,
             maxBounds: getAtsBounds(),
 
-            pixelRatio: Math.min(window.devicePixelRatio, 1.4),
+            pixelRatio: Math.min(window.devicePixelRatio, 1.6),
 
             maxTileCacheSize: 250,
         },

@@ -20,15 +20,28 @@ import { clearTurnArrows, drawTurnArrows } from "~/assets/utils/map/turnArrows";
 import type { RoadEdge } from "~/types";
 import type { LocationData } from "./CityData";
 import type { RouteMode } from "./Settings";
+import type { FinalPayload } from "~/assets/utils/routing/routeExecution";
+import { darkenColor } from "~/assets/utils/shared/colors";
 
 const REAL_TIME_DELAY_FACTOR = 0.25;
 const MAX_REAL_TIME_DELAY_MINUTES = 10;
+
+export interface RouteOption {
+    mode: RouteMode;
+    km: number;
+    gameHours: number;
+    realHours: number;
+    etaHours: string;
+    etaMinutes: string;
+    payload: FinalPayload;
+}
 
 export const useRouteController = (
     map: Ref<maplibregl.Map | null>,
     adjacency: Map<number, RoadEdge[]>,
     nodeCoords: Map<number, [number, number]>,
     stopNavigationMode: () => void,
+    isNavigating: Ref<boolean>,
 ) => {
     const { getGameLocationName, getWorkerCityData, mapScaleConfig } =
         useCityData();
@@ -75,9 +88,12 @@ export const useRouteController = (
     const waypointList = ref<[number, number][]>([]);
     const snappedWaypointNodeIds = ref<number[]>([]);
 
+    const routeOptions = shallowRef<RouteOption[]>([]);
+    const selectedRouteMode = ref<RouteMode>(activeSettings.value.routeMode);
+
     let nextRequestId = 0;
 
-    function updateRouteEta(gameHours: number, realHours: number) {
+    function computeEtaParts(gameHours: number, realHours: number) {
         const usesRealTime = settings.value.routeTimeMode === "real";
         const realTimeDelay = Math.min(
             realHours * REAL_TIME_DELAY_FACTOR,
@@ -89,11 +105,19 @@ export const useRouteController = (
 
         if (remainingHours > 0) {
             const totalMinutes = Math.round(remainingHours * 60);
-            const h = Math.floor(totalMinutes / 60);
-            const m = totalMinutes % 60;
-            routeEtaHours.value = `${h}`;
-            routeEtaMinutes.value = `${m}`;
+            const h = `${Math.floor(totalMinutes / 60)}`;
+            const m = `${totalMinutes % 60}`;
+
+            return { hours: h, minutes: m };
         }
+
+        return { hours: "0", minutes: "0" };
+    }
+
+    function updateRouteEta(gameHours: number, realHours: number) {
+        const { hours, minutes } = computeEtaParts(gameHours, realHours);
+        routeEtaHours.value = hours;
+        routeEtaMinutes.value = minutes;
     }
 
     function refreshTurnArrows() {
@@ -188,6 +212,13 @@ export const useRouteController = (
         },
     );
 
+    watch(
+        () => activeSettings.value.routeMode,
+        (mode) => {
+            if (mode !== selectedRouteMode.value) selectRouteMode(mode);
+        },
+    );
+
     let worker: Worker | null = null;
     if (import.meta.client) {
         worker = new RouteWorker();
@@ -246,17 +277,18 @@ export const useRouteController = (
      * @param truckHeading - Current truck heading to ensure navigation starts in the driving direction.
      * @param sdkScale - Game world scale (e.g. 1:19 or 1:15 UK) for accurate real-time/distance conversion.
      * @param avgSpeed - Average driving speed used to calculate realistic travel ETA.
-     * @param targetWaypoints - Temporary waypoints target to check if the route is reachable.
+     * @param tempWaypointLocations - Temporary waypoints target to check if the route is reachable.
      */
     async function handleMultiRouteCalculation(
         truckCoords: [number, number],
         truckHeading: number,
         sdkScale: number,
         avgSpeed: number,
-        targetWaypoints: [number, number][] = waypointList.value,
+        showAlternatives: boolean = true,
+        tempWaypointLocations: [number, number][] = waypointList.value,
     ) {
         if (
-            targetWaypoints.length === 0 ||
+            tempWaypointLocations.length === 0 ||
             adjacency.size === 0 ||
             isCalculating.value ||
             !isWorkerReady.value
@@ -283,7 +315,7 @@ export const useRouteController = (
             startNodeId.value = startConfig.fromId;
 
             const waypointsNodeGroups: number[][] = [];
-            for (const waypoint of targetWaypoints) {
+            for (const waypoint of tempWaypointLocations) {
                 let candidates = getClosestNodes(waypoint, 5, 0.001);
 
                 if (candidates.length === 0) {
@@ -303,115 +335,201 @@ export const useRouteController = (
             }
 
             const userDlcs = toRaw(activeSettings.value.ownedDlcs);
+            const prefferedMode = activeSettings.value.routeMode;
 
-            const routeMode = activeSettings.value.routeMode;
-            const result = await calculateMultiRouteInWorker(
-                startNodeId.value!,
-                targetWaypoints,
-                waypointsNodeGroups,
-                truckHeading,
-                startConfig.type as "road" | "yard",
-                userDlcs,
-                sdkScale,
-                avgSpeed,
-                routeMode,
+            const modesToRun: RouteMode[] = showAlternatives
+                ? ["best", "shortest", "scenic"]
+                : [prefferedMode];
+
+            const rawResult: FinalPayload[] = await Promise.all(
+                modesToRun.map((mode) => {
+                    return calculateMultiRouteInWorker(
+                        startNodeId.value!,
+                        tempWaypointLocations,
+                        waypointsNodeGroups,
+                        truckHeading,
+                        startConfig.type as "road" | "yard",
+                        userDlcs,
+                        sdkScale,
+                        avgSpeed,
+                        mode,
+                    );
+                }),
             );
 
-            if (result) {
-                isRouteActive.value = true;
-                currentRouteIndex.value = 0;
-                endNodeId.value = result.endId;
-                snappedWaypointNodeIds.value = result.snappedNodeIds || [];
+            const seenKeys = new Set<string>();
+            const builtRouteOptions: RouteOption[] = [];
 
-                let finalWaypoints = [...targetWaypoints];
-                const skipped: number[] = result.skippedWaypoints || [];
-                if (skipped.length > 0) {
-                    finalWaypoints = finalWaypoints.filter(
-                        (_, idx) => !skipped.includes(idx),
-                    );
-                }
-                waypointList.value = finalWaypoints;
+            for (let i = 0; i < modesToRun.length; i++) {
+                const mode = modesToRun[i]!;
+                const res = rawResult[i];
+                if (!res || !res.displayPath || res.displayPath.length === 0)
+                    continue;
 
-                const frozenRawPath = Object.freeze(result.displayPath);
-                currentRoutePath.value = frozenRawPath as any;
-                routeStatsCache.value = result.stats;
+                const lastIdx = (res.displayPath.length - 1) * 3;
+                const totalKm = res.stats[lastIdx] ?? 0;
+                const totalGameHours = res.stats[lastIdx + 1] ?? 0;
+                const totalRealHours = res.stats[lastIdx + 2] ?? 0;
 
-                const cache = result.stats;
-                const lastIdx = (result.displayPath.length - 1) * 3;
-                const totalKm = cache[lastIdx];
-                const totalGameHours = cache[lastIdx + 1];
-                const totalRealHours = cache[lastIdx + 2];
+                const midNode =
+                    res.nodeSequence[Math.floor(res.nodeSequence.length / 2)] ??
+                    0;
 
-                drawRouteOnMap(result.displayPath);
-                drawDestinationMarkers();
+                const fingerPrint = `${res.nodeSequence.length}_${Math.round(
+                    totalKm,
+                )}_${midNode}`;
 
-                routeDistance.value = Math.round(totalKm);
-                updateRouteEta(totalGameHours, totalRealHours);
+                if (seenKeys.has(fingerPrint)) continue;
+                seenKeys.add(fingerPrint);
 
-                const lastStop =
-                    waypointList.value[waypointList.value.length - 1]!;
-
-                stopsTimeline.value = [
-                    getGameLocationName(
-                        startConfig.projectedCoords[0],
-                        startConfig.projectedCoords[1],
-                    ),
-                    ...waypointList.value.map((coord) =>
-                        getGameLocationName(coord[0], coord[1]),
-                    ),
-                ];
-
-                destinationName.value = getGameLocationName(
-                    lastStop[0],
-                    lastStop[1],
-                );
-
-                fullRouteDirections.value = generateDirectionsList(
-                    result.nodeSequence,
-                    result.nodeKms,
-                    result.sequenceManeuvers,
-                    result.sequenceExits,
-                    nodeCoords,
-                );
-
-                if (fullRouteDirections.value.length > 1) {
-                    const upcomingTurn = fullRouteDirections.value[1];
-                    if (
-                        upcomingTurn &&
-                        upcomingTurn.cumulativeKm !== undefined
-                    ) {
-                        nextTurnDistance.value = Math.max(
-                            0,
-                            +upcomingTurn.cumulativeKm.toFixed(1),
-                        );
-                    }
-                } else {
-                    nextTurnDistance.value = 0;
-                }
-
-                if (
-                    activeSettings.value.hasTurnNavigation &&
-                    activeSettings.value.drawTurnNavigation
-                ) {
-                    drawTurnArrows(
-                        map.value,
-                        fullRouteDirections.value,
-                        result.displayPath,
-                    );
-                }
-
-                routeFound.value = true;
-
-                saveCurrentJobRoute();
-            } else {
-                routeFound.value = false;
+                const eta = computeEtaParts(totalGameHours, totalRealHours);
+                builtRouteOptions.push({
+                    mode,
+                    km: totalKm,
+                    gameHours: totalGameHours,
+                    realHours: totalRealHours,
+                    etaHours: eta.hours,
+                    etaMinutes: eta.minutes,
+                    payload: res,
+                });
             }
+
+            if (builtRouteOptions.length === 0) {
+                routeFound.value = false;
+                return;
+            }
+
+            routeOptions.value = showAlternatives ? builtRouteOptions : [];
+
+            const chosen =
+                builtRouteOptions.find((o) => o.mode === prefferedMode) ??
+                builtRouteOptions[0]!;
+
+            applyRouteOption(
+                chosen,
+                !isNavigating.value,
+                tempWaypointLocations,
+            );
+
+            const lastStop = waypointList.value[waypointList.value.length - 1]!;
+
+            stopsTimeline.value = [
+                getGameLocationName(
+                    startConfig.projectedCoords[0],
+                    startConfig.projectedCoords[1],
+                ),
+                ...waypointList.value.map((coord) =>
+                    getGameLocationName(coord[0], coord[1]),
+                ),
+            ];
+
+            destinationName.value = getGameLocationName(
+                lastStop[0],
+                lastStop[1],
+            );
+
+            routeFound.value = true;
         } catch (e) {
             console.error(`Route calculation failed: ${e}`);
             isRouteActive.value = false;
         } finally {
             isCalculating.value = false;
         }
+    }
+
+    function applyRouteOption(
+        option: RouteOption,
+        shouldDrawAltRoutes: boolean,
+        baseWaypoints?: [number, number][],
+    ) {
+        const res = option.payload;
+
+        selectedRouteMode.value = option.mode;
+        isRouteActive.value = true;
+        currentRouteIndex.value = 0;
+        endNodeId.value = res.endId ?? null;
+        snappedWaypointNodeIds.value = res.snappedNodeIds || [];
+
+        if (baseWaypoints) {
+            const skipped = res.skippedWaypoints || [];
+            waypointList.value =
+                skipped.length > 0
+                    ? baseWaypoints.filter((_, idx) => !skipped.includes(idx))
+                    : [...baseWaypoints];
+        }
+
+        const frozenRawPath = Object.freeze(res.displayPath);
+        currentRoutePath.value = frozenRawPath as any;
+        routeStatsCache.value = res.stats;
+
+        drawRouteOnMap(res.displayPath);
+        if (shouldDrawAltRoutes) drawAlternativeRoutes(option.mode);
+        drawDestinationMarkers();
+
+        routeDistance.value = Math.round(option.km);
+        updateRouteEta(option.gameHours, option.realHours);
+
+        fullRouteDirections.value = generateDirectionsList(
+            res.nodeSequence,
+            res.nodeKms,
+            res.sequenceManeuvers,
+            res.sequenceExits,
+            nodeCoords,
+        );
+
+        if (fullRouteDirections.value.length > 1) {
+            const upcomingTurn = fullRouteDirections.value[1];
+            if (upcomingTurn && upcomingTurn.cumulativeKm !== undefined) {
+                nextTurnDistance.value = Math.max(
+                    0,
+                    +upcomingTurn.cumulativeKm.toFixed(1),
+                );
+            }
+        } else {
+            nextTurnDistance.value = 0;
+        }
+
+        refreshTurnArrows();
+        saveCurrentJobRoute();
+    }
+
+    function selectRouteMode(mode: RouteMode) {
+        const opt = routeOptions.value.find((o) => o.mode === mode);
+        if (!opt) return;
+        if (mode !== activeSettings.value.routeMode) {
+            updateProfile("routeMode", mode);
+        }
+        applyRouteOption(opt, true);
+    }
+
+    function drawAlternativeRoutes(activeMode: RouteMode) {
+        if (!map.value) return;
+
+        const source = map.value.getSource(
+            "alt-routes",
+        ) as maplibregl.GeoJSONSource;
+        if (!source) return;
+
+        const features = routeOptions.value
+            .filter((opt) => opt.mode !== activeMode)
+            .map((opt) => ({
+                type: "Feature",
+                properties: { mode: opt.mode },
+                geometry: {
+                    type: "LineString",
+                    coordinates: toRaw(opt.payload.displayPath),
+                },
+            }));
+
+        source.setData({
+            type: "FeatureCollection",
+            features: features as any,
+        });
+    }
+
+    function clearAlternativeRoutes() {
+        if (!map.value) return;
+        deleteMapLibreData(map.value, "alt-routes");
     }
 
     function calculateMultiRouteInWorker(
@@ -551,25 +669,25 @@ export const useRouteController = (
         isInsertMode: boolean = false,
         isResetJobMode: boolean = false,
     ) {
-        let testList: [number, number][] = [];
+        let tempWaypointLocations: [number, number][] = [];
 
         if (isResetJobMode) {
-            testList = Array.isArray(coords[0])
+            tempWaypointLocations = Array.isArray(coords[0])
                 ? (coords as [number, number][])
                 : [coords as [number, number]];
         } else if (Array.isArray(coords[0])) {
-            testList = coords as [number, number][];
+            tempWaypointLocations = coords as [number, number][];
         } else {
             const singleCoord = coords as [number, number];
 
             if (!isRouteActive.value) {
-                testList = [singleCoord];
+                tempWaypointLocations = [singleCoord];
             } else if (isInsertMode) {
                 const idx = findBestWaypointInsertionIndex(singleCoord);
-                testList = [...waypointList.value];
-                testList.splice(idx, 0, singleCoord);
+                tempWaypointLocations = [...waypointList.value];
+                tempWaypointLocations.splice(idx, 0, singleCoord);
             } else {
-                testList = [...waypointList.value, singleCoord];
+                tempWaypointLocations = [...waypointList.value, singleCoord];
             }
         }
 
@@ -578,7 +696,8 @@ export const useRouteController = (
             truckHeading,
             sdkScale,
             avgSpeed,
-            testList,
+            true,
+            tempWaypointLocations,
         );
     }
 
@@ -602,6 +721,7 @@ export const useRouteController = (
                 truckHeading,
                 sdkScale,
                 avgSpeed,
+                true,
             );
         }
     }
@@ -781,6 +901,49 @@ export const useRouteController = (
             );
             map.value.addImage("destination-icon", pinImg, { pixelRatio: 2.5 });
         }
+
+        map.value.addSource("alt-routes", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+        });
+
+        map.value.addLayer(
+            {
+                id: "alt-routes-line",
+                type: "line",
+                source: "alt-routes",
+                layout: { "line-join": "round", "line-cap": "round" },
+                paint: {
+                    "line-color": darkenColor(
+                        activeSettings.value.routeColor,
+                        0.3,
+                    ),
+                    "line-opacity": 0.65,
+                    "line-width": [
+                        "interpolate",
+                        ["linear"],
+                        ["zoom"],
+                        10,
+                        7,
+                        10.2,
+                        7,
+                        10.5,
+                        4,
+                        11.5,
+                        9,
+                    ],
+                },
+            },
+            "all-sprites",
+        );
+
+        map.value.on("click", "alt-routes-line", (e) => {
+            const clickedMode = e.features?.[0]?.properties?.mode as
+                | RouteMode
+                | undefined;
+
+            if (clickedMode) selectRouteMode(clickedMode);
+        });
 
         map.value.addSource("route-line", {
             type: "geojson",
@@ -1126,6 +1289,7 @@ export const useRouteController = (
                     truckHeading,
                     sdkScale,
                     avgSpeed,
+                    false,
                     waypointList.value,
                 );
                 return;
@@ -1154,8 +1318,10 @@ export const useRouteController = (
         snappedWaypointNodeIds.value = [];
         isYardStart.value = false;
         fullRouteDirections.value = [];
+        routeOptions.value = [];
 
         stopNavigationMode();
+        clearAlternativeRoutes();
 
         nextTurnDistance.value = 0;
         lastMathPos.value = null;
@@ -1175,9 +1341,12 @@ export const useRouteController = (
         isRouteActive,
         fullRouteDirections,
         nextTurnDistance,
+        routeOptions,
+        selectedRouteMode,
+        waypointList,
+        selectRouteMode,
         initWorkerData,
         destroyWorker,
-        waypointList,
         removeWaypointAtIndex,
         setupRouteLayer,
         handleMultiRouteCalculation,
@@ -1186,5 +1355,6 @@ export const useRouteController = (
         findBestStartConfiguration,
         updateRouteProgress,
         clearRouteState,
+        clearAlternativeRoutes,
     };
 };

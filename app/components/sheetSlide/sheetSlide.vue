@@ -7,6 +7,7 @@ import type { LocationData } from "~/composables/CityData";
 
 const props = withDefaults(
     defineProps<{
+        routeOptions: RouteOption[];
         isSheetHidden: boolean;
         hasActiveJob: boolean;
         destinationName: LocationData | undefined;
@@ -33,6 +34,7 @@ const emit = defineEmits<{
     (e: "update:isSheetExpanded", value: boolean): void;
     (e: "update:addStopClicked"): void;
     (e: "update:resetJobClicked"): void;
+    (e: "clear:clearAltRoutes"): void;
 }>();
 
 const controls = useDragControls();
@@ -207,6 +209,7 @@ const handleResetToJob = () => {
 
 const handleStartOrResume = () => {
     cancelAutoStart();
+    emit("clear:clearAltRoutes");
 
     if (props.isNavigating) {
         props.onResumeNavigation();
@@ -318,6 +321,7 @@ const handleStartOrResume = () => {
 
                     <AnimTransition type="view">
                         <RouteView
+                            :route-options="routeOptions"
                             :is-route-active="isRouteActive"
                             v-show="activeView === 'routes'"
                             :key="activeView"

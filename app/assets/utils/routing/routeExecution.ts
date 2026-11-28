@@ -311,6 +311,18 @@ export interface FinalizeRouteParams {
     requestId?: number;
 }
 
+export interface FinalPayload {
+    nodeSequence: number[];
+    displayPath: [number, number][];
+    stats: Float32Array<ArrayBuffer>;
+    nodeKms: Float32Array<ArrayBuffer>;
+    sequenceManeuvers: Int8Array<ArrayBuffer>;
+    sequenceExits: Int8Array<ArrayBuffer>;
+    snappedNodeIds: number[];
+    skippedWaypoints: number[];
+    endId: number | undefined;
+}
+
 /**
  * Processes the raw route geometry (simplification, smoothing, distance/ETA caching,
  * turn maneuver extraction) and transfers the final binary result to the main thread.

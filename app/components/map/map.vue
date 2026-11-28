@@ -119,7 +119,15 @@ const {
     routeFound,
     fullRouteDirections,
     nextTurnDistance,
-} = useRouteController(map, adjacency, nodeCoords, stopNavigationMode);
+    clearAlternativeRoutes,
+    routeOptions,
+} = useRouteController(
+    map,
+    adjacency,
+    nodeCoords,
+    stopNavigationMode,
+    isNavigating,
+);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
@@ -238,12 +246,6 @@ watch([hasActiveJob, isMapReady], ([hasJob, isReady]) => {
             scale.value,
             averageSpeed.value,
         );
-    }
-});
-
-watch(isRouteActive, (routeActive) => {
-    if (!routeActive) {
-        clearRouteState();
     }
 });
 
@@ -488,6 +490,7 @@ onMounted(async () => {
             activeSettings.value.discColor,
             activeSettings.value.discEnabled,
         );
+
         map.value.on("load", async () => {
             initMarker(initialTruckImg.src, settings.value.truckMarkerSize);
             const graphData = await initializeGraphData();
@@ -504,7 +507,7 @@ onMounted(async () => {
 
         map.value.on("click", async (e) => {
             const features = map.value!.queryRenderedFeatures(e.point, {
-                layers: ["destination-layer"],
+                layers: ["destination-layer", "alt-routes-line"],
             });
             if (features.length > 0) return;
 
@@ -589,6 +592,7 @@ function onStartNavigation() {
     startNavigationMode(truckCoords.value, truckHeading.value);
 
     isSheetHidden.value = true;
+    clearAlternativeRoutes();
 }
 
 function onResumeNavigation() {
@@ -942,6 +946,8 @@ watch(
                     </div>
 
                     <SheetSlide
+                        @clear:clear-alt-routes="clearAlternativeRoutes"
+                        :route-options="routeOptions"
                         :on-stop-navigation="onCancelRoute"
                         :is-navigating="isNavigating"
                         :on-start-navigation="onStartNavigation"
