@@ -10,6 +10,7 @@ export interface TelemetryPacket {
     truck: TruckData;
     trailers: TrailerData[];
     job: JobData;
+    busJob: BusJob;
     navigation: NavigationData;
     specialEvents: SpecialEvents;
     gamePlayEvents: GamePlayEvents;
@@ -127,6 +128,26 @@ export interface JobData {
     income: number;
 }
 
+/**
+ * COACHES DLC
+ */
+export interface BusJob {
+    busStages: BusStage[];
+    busAverageSatisfaction: number;
+    busStagesCount: number;
+    busCurrentStage: number;
+}
+
+export interface BusStage {
+    sourceStopType: string;
+    sourceStopId: string;
+    sourceStopName: string;
+
+    destinationStopType: string;
+    destinationStopId: string;
+    destinationStopName: string;
+}
+
 export interface CargoData {
     mass: number;
     name: string;
@@ -143,11 +164,14 @@ export interface NavigationData {
     speedLimitMph: number;
 }
 
+export type JobType = "None" | "Freight" | "Car" | "Bus";
+
 /**
- * SPECIAL EVENTS DATA CATEGORY (Booleans for UI flags)
+ * SPECIAL EVENTS DATA CATEGORY
  */
 export interface SpecialEvents {
     onJob: boolean;
+    activeJobType: JobType;
     jobCancelled: boolean;
     jobDelivered: boolean;
     fined: boolean;

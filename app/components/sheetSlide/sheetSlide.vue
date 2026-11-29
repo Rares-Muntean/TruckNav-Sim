@@ -194,8 +194,6 @@ const handleDragEnd = (_event: PointerEvent, info: PanInfo) => {
 
 const changeView = (view: typeof activeView.value) => {
     activeView.value = view;
-
-    console.log(activeView.value);
 };
 
 const handleAddStopClick = () => {

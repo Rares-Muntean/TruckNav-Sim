@@ -24,7 +24,7 @@ function getDistance(mode: RouteMode) {
 
     const distance = kmToUserUnits(currentOption?.km ?? fallbackOption?.km);
 
-    return `${distance} ${distanceUnit.value}`;
+    return `${Math.round(distance)} ${distanceUnit.value}`;
 }
 
 const routeModeCards = computed(() => [

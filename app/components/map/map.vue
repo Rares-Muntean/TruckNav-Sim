@@ -49,12 +49,10 @@ const notificationPing = ref(0);
 const {
     startTelemetry,
     stopTelemetry,
+
     gameConnected,
     truckCoords,
-    truckSpeed,
-    speedLimit,
     truckHeading,
-    hasInGameMarker,
     hasActiveJob,
     destinationCity,
     scale,
@@ -64,6 +62,9 @@ const {
     fuelCapacity,
     restStopMinutes,
     remainingTime,
+
+    activeJobType,
+    busStages,
 } = useEtsTelemetry();
 
 const { settings: desktopSettings } = useDesktopSettings();
@@ -173,8 +174,24 @@ watch(isMapReady, (ready) => {
 });
 
 const currentJobTarget = computed(() => {
-    if (!hasActiveJob.value || !destinationCity.value) return null;
+    if (!hasActiveJob.value) return null;
 
+    if (activeJobType.value === "Bus") {
+        const stages = busStages.value;
+        if (!stages || stages.length === 0) {
+            return destinationCity.value
+                ? `bus|city|${destinationCity.value}`
+                : null;
+        }
+
+        const stopIdsKey = stages.map((s) => s.destinationStopId).join(">");
+        const destinationStopTypesKey = stages
+            .map((s) => s.destinationStopType)
+            .join(">");
+        return `bus|${destinationStopTypesKey}|${stopIdsKey}`;
+    }
+
+    if (!destinationCity.value || !destinationCompany.value) return null;
     return `${destinationCity.value}|${destinationCompany.value}`;
 });
 
@@ -192,10 +209,7 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
 
     if (jobTarget === currentJobKey.value) return;
 
-    const destCoords = findDestinationCoords(
-        destinationCity.value,
-        destinationCompany.value,
-    );
+    const destCoords = findDestinationCoords();
 
     let targetRoute: [number, number][];
 
@@ -203,7 +217,7 @@ watch([currentJobTarget, isMapReady], async ([jobTarget, isReady]) => {
     if (savedJob?.key === jobTarget && savedJob?.lastRoute?.length) {
         targetRoute = savedJob.lastRoute;
     } else {
-        targetRoute = destCoords ? [destCoords] : [];
+        targetRoute = destCoords;
     }
 
     if (targetRoute.length > 0 && truckCoords.value) {
@@ -546,10 +560,7 @@ onUnmounted(() => {
 });
 
 function resetJob() {
-    const destCoords = findDestinationCoords(
-        destinationCity.value,
-        destinationCompany.value,
-    );
+    const destCoords = findDestinationCoords();
 
     if (destCoords && isTruckSpawned.value && truckCoords.value) {
         handleRouteClick(

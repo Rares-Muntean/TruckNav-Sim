@@ -120,12 +120,13 @@ export function getNavigationState(data: TelemetryPacket) {
 
 let cachedJobKey = "";
 let initialDeliveryMinutes = 0;
-export function getJobState(data: TelemetryPacket, selectedGame: GameType) {
+export function getJobState(data: TelemetryPacket) {
     let companyTarget = "";
     let cityTarget = "";
     let trailerCoords: [number, number] = [0, 0];
 
     const hasActiveJob = data.specialEvents.onJob;
+    const activeJobType = data.specialEvents.activeJobType;
 
     const destinationCity = data.job.cityDestinationId;
     const destinationCityName = cleanText(data.job.cityDestination);
@@ -193,6 +194,8 @@ export function getJobState(data: TelemetryPacket, selectedGame: GameType) {
 
     return {
         hasActiveJob,
+        activeJobType,
+
         cityTarget,
         companyTarget,
         trailerCoords,
@@ -206,6 +209,20 @@ export function getJobState(data: TelemetryPacket, selectedGame: GameType) {
         sourceCityName,
         sourceCompanyName,
         specialJob,
+    };
+}
+
+export function getBusJobState(data: TelemetryPacket) {
+    const stages = data.busJob.busStages;
+    const avgSatisfaction = data.busJob.busAverageSatisfaction;
+    const stagesCount = data.busJob.busStagesCount;
+    const currentStage = data.busJob.busCurrentStage;
+
+    return {
+        stages,
+        avgSatisfaction,
+        stagesCount,
+        currentStage,
     };
 }
 

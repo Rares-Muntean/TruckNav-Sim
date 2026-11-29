@@ -1,4 +1,4 @@
-import type { CargoData, TruckDamageData } from "./telemetry";
+import type { CargoData, JobType, TruckDamageData } from "./telemetry";
 
 export interface TelemetryUpdate {
     truck: TruckState;
@@ -41,6 +41,7 @@ export interface NavigationState {
 
 export interface JobState {
     hasActiveJob: boolean;
+    activeJobType: JobType;
     income: number;
 
     cargo: CargoData;

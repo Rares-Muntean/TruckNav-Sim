@@ -76,6 +76,7 @@ interface RealCompanyModFallback {
 const scsCitiesData = shallowRef<ScsCity[] | null>(null);
 const villageData = shallowRef<GeoJsonCollection | null>(null);
 const companiesData = shallowRef<GeoJsonCollection | null>(null);
+const busStationsData = shallowRef<GeoJsonCollection | null>(null);
 const realCompanyModData = shallowRef<RealCompanyModFallback | null>(null);
 const mapScaleConfig = shallowRef<MapScaleConfig>({
     ruralScale: 19,
@@ -90,6 +91,8 @@ const isLoaded = ref(false);
 
 export function useCityData() {
     const { settings } = useSettings();
+    const { activeJobType, destinationCity, destinationCompany, busStages } =
+        useEtsTelemetry();
 
     async function fetchSafe<T>(url: string): Promise<T | null> {
         try {
@@ -111,7 +114,9 @@ export function useCityData() {
         scsCitiesData.value = null;
         villageData.value = null;
         companiesData.value = null;
+        busStationsData.value = null;
         realCompanyModData.value = null;
+
         optimizedCityNodes.value = [];
 
         try {
@@ -123,6 +128,10 @@ export function useCityData() {
                 folder,
                 "map-data/companies.geojson",
             );
+            const busStationsUrl = await getMapFileUrl(
+                folder,
+                "map-data/bus-stops.geojson",
+            );
             const realCompanyModUrl = await getMapFileUrl(
                 folder,
                 "map-data/RealCompaniesModVanillaMapping.json",
@@ -133,16 +142,21 @@ export function useCityData() {
                 "map-data/villages.geojson",
             );
 
-            const [citiesData, companiesDataRes, scaleData] = await Promise.all(
-                [
-                    fetchSafe<ScsCity[]>(citiesUrl),
-                    fetchSafe<GeoJsonCollection>(companiesUrl),
-                    fetchSafe<MapScaleConfig>(scaleUrl),
-                ],
-            );
+            const [
+                citiesData,
+                companiesDataRes,
+                busStationsDataRes,
+                scaleData,
+            ] = await Promise.all([
+                fetchSafe<ScsCity[]>(citiesUrl),
+                fetchSafe<GeoJsonCollection>(companiesUrl),
+                fetchSafe<GeoJsonCollection>(busStationsUrl),
+                fetchSafe<MapScaleConfig>(scaleUrl),
+            ]);
 
             if (citiesData) scsCitiesData.value = citiesData;
             if (companiesDataRes) companiesData.value = companiesDataRes;
+            if (busStationsDataRes) busStationsData.value = busStationsDataRes;
 
             if (scaleData) {
                 mapScaleConfig.value = scaleData;
@@ -173,20 +187,33 @@ export function useCityData() {
         }
     }
 
-    function findDestinationCoords(
-        targetCityId: string,
-        targetCompanyId: string,
-    ): [number, number] | null {
-        if (!isLoaded.value || !companiesData.value) return null;
-
-        let cityCoords = getCityGeoCoordinates(targetCityId);
-
-        if (!cityCoords) {
-            console.warn(`City Token not found in data: ${targetCityId}`);
-            return null;
+    function findRouteWaypoints(): [number, number][] {
+        if (
+            activeJobType.value === "Car" ||
+            activeJobType.value === "Freight"
+        ) {
+            return findJobWaypoints();
+        } else if (activeJobType.value === "Bus") {
+            return findBusJobWaypoints();
         }
 
-        const safeCompanyName = targetCompanyId.toLowerCase().trim();
+        return [];
+    }
+
+    function findJobWaypoints(): [number, number][] {
+        if (!isLoaded.value) return [];
+
+        let cityCoords = getCityGeoCoordinates(destinationCity.value);
+        if (!cityCoords) {
+            console.warn(
+                `City Token not found in data: ${destinationCompany.value}`,
+            );
+            return [];
+        }
+
+        if (!companiesData.value) return [];
+
+        const safeCompanyName = destinationCompany.value.toLowerCase().trim();
         let vanillaId: string | undefined = undefined;
 
         if (realCompanyModData.value) {
@@ -213,9 +240,11 @@ export function useCityData() {
         });
 
         if (companyCandidates.length === 0) {
-            console.warn(`Company not found in data ${targetCompanyId}`);
+            console.warn(
+                `Company not found in data ${destinationCompany.value}`,
+            );
 
-            return [cityCoords[0], cityCoords[1]];
+            return [[cityCoords[0], cityCoords[1]]];
         }
 
         let bestCandidate: GeoJsonFeature | null = null;
@@ -240,10 +269,47 @@ export function useCityData() {
         if (bestCandidate) {
             const [finalLng, finalLat] = bestCandidate.geometry.coordinates;
 
-            return [finalLng, finalLat];
+            return [[finalLng, finalLat]];
         }
 
-        return null;
+        return [];
+    }
+
+    function findBusJobWaypoints(): [number, number][] {
+        if (!isLoaded.value) return [];
+
+        const stages = busStages.value ?? [];
+        if (stages.length > 0) {
+            return stages
+                .map((s) => findBusStopCoorrds(s.destinationStopId))
+                .filter((coords) => coords !== null);
+        }
+
+        return [];
+    }
+
+    function getCityNameFromToken(tokenId: string): string | null {
+        if (!tokenId || !scsCitiesData.value) return null;
+
+        const safeToken = tokenId.toLowerCase().trim();
+        const city = scsCitiesData.value.find((c) => {
+            return c.token.toLowerCase().trim() === safeToken;
+        });
+
+        return city?.name ?? null;
+    }
+
+    function findBusStopCoorrds(stopId: string): [number, number] | null {
+        const cityStopName = getCityNameFromToken(stopId);
+
+        const busStop = busStationsData.value?.features.find((f) => {
+            const poiName = f.properties.poiName;
+            return poiName === cityStopName;
+        });
+        if (!busStop) return null;
+
+        const [lng, lat] = busStop.geometry.coordinates;
+        return [lng, lat];
     }
 
     function getCityGeoCoordinates(tokenId: string): [number, number] | null {
@@ -369,6 +435,6 @@ export function useCityData() {
         loadLocationData,
         getGameLocationName: getLocationDataFromCoords,
         getWorkerCityData,
-        findDestinationCoords,
+        findDestinationCoords: findRouteWaypoints,
     };
 }

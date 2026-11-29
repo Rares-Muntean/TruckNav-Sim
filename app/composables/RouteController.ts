@@ -1260,7 +1260,7 @@ export const useRouteController = (
                     truckHeading,
                     sdkScale,
                     avgSpeed,
-                    false,
+                    true,
                     waypointList.value,
                 );
                 return;

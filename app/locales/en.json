@@ -68,7 +68,7 @@
     },
     "documentation": {
         "baseMapRequired": "Base Map Required",
-        "downloadMapData": "Download the map datat to enable live GPS navigation",
+        "downloadMapData": "Download the map data to enable live GPS navigation",
         "openRoad": "Open Road Ahead",
         "openRoadDescription": "No active delivery. Pick up a contract from the freight market or enjoy the drive"
     },
@@ -175,6 +175,10 @@
         "turnArrows": "Turn Arrows",
         "typography": "Typography",
         "units": "Units"
+    },
+    "sheetSlide": {
+        "routes": "Routes",
+        "stops": "Stops"
     },
     "languages": {
         "czech": "Czech",
