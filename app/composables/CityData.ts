@@ -73,11 +73,16 @@ interface RealCompanyModFallback {
     };
 }
 
+interface YardGeojson {
+    features: { geometry: { coordinates: [number, number][][] } }[];
+}
+
 const scsCitiesData = shallowRef<ScsCity[] | null>(null);
 const villageData = shallowRef<GeoJsonCollection | null>(null);
 const companiesData = shallowRef<GeoJsonCollection | null>(null);
 const busStationsData = shallowRef<GeoJsonCollection | null>(null);
 const realCompanyModData = shallowRef<RealCompanyModFallback | null>(null);
+const yardsData = shallowRef<[number, number][][]>([]);
 const mapScaleConfig = shallowRef<MapScaleConfig>({
     ruralScale: 19,
     urbanScale: 3,
@@ -114,6 +119,7 @@ export function useCityData() {
         scsCitiesData.value = null;
         villageData.value = null;
         companiesData.value = null;
+        yardsData.value = [];
         busStationsData.value = null;
         realCompanyModData.value = null;
 
@@ -141,22 +147,36 @@ export function useCityData() {
                 folder,
                 "map-data/villages.geojson",
             );
+            const yardsUrl = await getMapFileUrl(
+                folder,
+                "map-data/yards.geojson",
+            );
 
             const [
                 citiesData,
                 companiesDataRes,
                 busStationsDataRes,
                 scaleData,
+                yardsRes,
             ] = await Promise.all([
                 fetchSafe<ScsCity[]>(citiesUrl),
                 fetchSafe<GeoJsonCollection>(companiesUrl),
                 fetchSafe<GeoJsonCollection>(busStationsUrl),
                 fetchSafe<MapScaleConfig>(scaleUrl),
+                fetchSafe<YardGeojson>(yardsUrl),
             ]);
 
             if (citiesData) scsCitiesData.value = citiesData;
             if (companiesDataRes) companiesData.value = companiesDataRes;
             if (busStationsDataRes) busStationsData.value = busStationsDataRes;
+            if (yardsRes) {
+                yardsData.value = yardsRes.features
+                    .map((f) => f.geometry?.coordinates?.[0])
+                    .filter(
+                        (ring): ring is [number, number][] =>
+                            Array.isArray(ring) && ring.length >= 3,
+                    );
+            }
 
             if (scaleData) {
                 mapScaleConfig.value = scaleData;
@@ -432,6 +452,7 @@ export function useCityData() {
     return {
         scsCitiesData,
         mapScaleConfig,
+        yardsData,
         loadLocationData,
         getGameLocationName: getLocationDataFromCoords,
         getWorkerCityData,

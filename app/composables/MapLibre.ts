@@ -337,31 +337,28 @@ export async function initializeMap(
                 lightenColor(activeSettings.value.themeColor, 0),
                 0.6,
             );
-            map.addLayer(
-                {
-                    id: "prefab-zones",
-                    type: "fill",
-                    source: "all-data",
-                    "source-layer": "prefabs",
-                    paint: {
-                        "fill-color": [
-                            "match",
-                            ["get", "color"],
-                            0,
-                            color0,
-                            1,
-                            color0,
-                            2,
-                            color1,
-                            3,
-                            color0,
-                            "#3d546e",
-                        ],
-                    },
-                    minzoom: 8,
+            map.addLayer({
+                id: "prefab-zones",
+                type: "fill",
+                source: "all-data",
+                "source-layer": "prefabs",
+                paint: {
+                    "fill-color": [
+                        "match",
+                        ["get", "color"],
+                        0,
+                        color0,
+                        1,
+                        color0,
+                        2,
+                        color1,
+                        3,
+                        color0,
+                        "#3d546e",
+                    ],
                 },
-                "roads",
-            );
+                minzoom: 8,
+            });
         }
 
         // DISPLAYING VILLAGE NAMES

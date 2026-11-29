@@ -4,11 +4,17 @@ import {
     finalizeAndSendRouteResult,
     findBestStartConfiguration,
     getClosestNodes,
+    isCoordNearYard,
 } from "~/assets/utils/routing/routeExecution";
 import type { WorkerCityArea } from "~/assets/utils/routing/routeStats";
 import { TypedNodeCoordsMap } from "~/assets/utils/routing/TypedNodeCoordsMap";
 import type { MapScaleConfig } from "~/composables/CityData";
-import type { CalcMultiRoutePayload, NodeIndexItem, RoadEdge } from "~/types";
+import type {
+    CalcMultiRoutePayload,
+    NodeIndexItem,
+    RoadEdge,
+    YardPolygonItem,
+} from "~/types";
 
 let cityNodes: WorkerCityArea[] | null = null;
 let geometryF32: Float32Array | null = null;
@@ -22,6 +28,7 @@ let adjacency: Map<number, RoadEdge[]> | null = null;
 let nodeCoordsF64: Float64Array | null = null;
 let nodeCoordsMapInstance: TypedNodeCoordsMap | null = null;
 const nodeTree = new RBush<NodeIndexItem>();
+const yardTree = new RBush<YardPolygonItem>();
 
 self.onmessage = async (e: MessageEvent) => {
     const { type, requestId, payload } = e.data;
@@ -113,7 +120,26 @@ self.onmessage = async (e: MessageEvent) => {
                 });
             }
 
+            const yardItems: YardPolygonItem[] = [];
+            for (const ring of payload.yards) {
+                if (ring.length < 3) continue;
+                let minX = Infinity,
+                    minY = Infinity,
+                    maxX = -Infinity,
+                    maxY = -Infinity;
+                for (const [lng, lat] of ring) {
+                    if (lng < minX) minX = lng;
+                    if (lng > maxX) maxX = lng;
+                    if (lat < minY) minY = lat;
+                    if (lat > maxY) maxY = lat;
+                }
+                yardItems.push({ minX, minY, maxX, maxY, ring });
+            }
+
             nodeTree.load(items);
+
+            yardTree.clear();
+            yardTree.load(yardItems);
 
             self.postMessage({ type: "READY" });
         } catch (err) {
@@ -133,6 +159,7 @@ self.onmessage = async (e: MessageEvent) => {
                 adjacency,
                 nodeCoordsMapInstance,
                 geometryF32,
+                yardTree,
             );
 
             if (!multiResult) {
@@ -147,7 +174,6 @@ self.onmessage = async (e: MessageEvent) => {
                 rawCoordinates: multiResult.combinedPathCoords,
                 nodeSequence: multiResult.combinedNodeSequence,
                 snappedNodeIds: multiResult.snappedNodeIds,
-                skippedWaypoints: multiResult.skippedWaypointIndices,
                 cityNodes,
                 selectedGame,
                 sdkScale,
@@ -180,6 +206,7 @@ self.onmessage = async (e: MessageEvent) => {
             adjacency,
             nodeCoordsMapInstance,
             nodeTree,
+            yardTree,
 
             truckCoords,
             truckHeading,
@@ -205,10 +232,11 @@ self.onmessage = async (e: MessageEvent) => {
     if (type === "GET_CLOSEST_NODES") {
         const { target, searchLimit, radiusDeg } = payload;
 
+        const nearYard = isCoordNearYard(target, yardTree);
         const candidates = getClosestNodes(
             target,
-            searchLimit,
-            radiusDeg,
+            nearYard ? Math.max(searchLimit, 15) : searchLimit,
+            nearYard ? Math.max(radiusDeg, 0.004) : radiusDeg,
             nodeTree,
         );
 

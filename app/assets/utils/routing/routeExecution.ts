@@ -3,10 +3,12 @@ import type {
     NodeIndexItem,
     RoadEdge,
     TripSegment,
+    YardPolygonItem,
 } from "~/types";
 import {
     getBearing,
     getRadianAngleDiff,
+    getSqDistToSegment,
     getSquaredDist,
     radianToCompassDegrees,
 } from "../map/maths";
@@ -68,6 +70,37 @@ export function routeHasIllegalUTurn(
     }
 
     return false;
+}
+
+function isPointInRing(
+    pt: [number, number],
+    ring: [number, number][],
+): boolean {
+    let inside = false;
+    const [x, y] = pt;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i]!;
+        const [xj, yj] = ring[j]!;
+        const intersect =
+            yi > y !== yj > y &&
+            x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
+export function isCoordInYard(
+    coord: [number, number],
+    yardTree: RBush<YardPolygonItem> | null,
+): boolean {
+    if (!yardTree) return false;
+    const hits = yardTree.search({
+        minX: coord[0],
+        minY: coord[1],
+        maxX: coord[0],
+        maxY: coord[1],
+    });
+    return hits.some((item) => isPointInRing(coord, item.ring));
 }
 
 export function buildDisplayCoordinatesForNodes(
@@ -226,6 +259,7 @@ export function findBestStartConfiguration(
     adjacency: Map<number, RoadEdge[]>,
     nodeCoords: TypedNodeCoordsMap,
     nodeTree: RBush<NodeIndexItem>,
+    yardTree: RBush<YardPolygonItem> | null = null,
 
     truckCoords: [number, number],
     truckHeading: number,
@@ -248,6 +282,7 @@ export function findBestStartConfiguration(
 
     let bestEdge = null;
     let minScore = Infinity;
+    let bestEdgeRoadTier = 0;
 
     for (const fromNodeId of nearbyNodes) {
         const neighbors = adjacency.get(fromNodeId);
@@ -286,6 +321,7 @@ export function findBestStartConfiguration(
 
             if (score < minScore) {
                 minScore = score;
+                bestEdgeRoadTier = edge.roadTier;
                 bestEdge = {
                     type: "road",
                     fromId: fromNodeId,
@@ -297,7 +333,13 @@ export function findBestStartConfiguration(
         }
     }
 
-    if (bestEdge) return bestEdge;
+    const isYard = isCoordInYard(truckCoords, yardTree);
+
+    if (
+        bestEdge &&
+        (!isYard || bestEdgeRoadTier === 1 || bestEdgeRoadTier === 3)
+    )
+        return bestEdge;
 
     let closestNodeId: number | null = null;
     let minNodeDist = Infinity;
@@ -328,28 +370,71 @@ export function findBestStartConfiguration(
     return null;
 }
 
+export function isCoordNearYard(
+    coord: [number, number],
+    yardTree: RBush<YardPolygonItem> | null,
+    padDeg = 0.0003,
+): boolean {
+    if (!yardTree) return false;
+    const hits = yardTree.search({
+        minX: coord[0] - padDeg,
+        minY: coord[1] - padDeg,
+        maxX: coord[0] + padDeg,
+        maxY: coord[1] + padDeg,
+    });
+    const padSq = padDeg * padDeg;
+    return hits.some((item) => {
+        if (isPointInRing(coord, item.ring)) return true;
+        for (let i = 0; i < item.ring.length - 1; i++) {
+            if (
+                getSqDistToSegment(coord, item.ring[i]!, item.ring[i + 1]!) <=
+                padSq
+            ) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+function isYardTurnaroundNode(
+    nodeId: number,
+    arrivedFromNodeId: number | undefined,
+    adjacency: Map<number, RoadEdge[]>,
+): boolean {
+    const edges = adjacency.get(nodeId);
+    if (!edges || edges.length === 0) return false;
+    if (edges.some((e) => e.roadTier === 1 || e.roadTier === 3)) return false;
+
+    if (edges.every((e) => e.roadTier === 0)) return true;
+
+    const uniqueTargets = new Set(edges.map((e) => e.to));
+    if (arrivedFromNodeId !== undefined) {
+        return [...uniqueTargets].every((t) => t === arrivedFromNodeId);
+    }
+    return uniqueTargets.size <= 1;
+}
+
 /**
  * Executes a multi-stop route across all waypoints, stitching individual
- * segments together and automatically skipping any intermediate stops that
- * have illegal U-turns.
+ * segments
  *
  * @param payload - Multi-route parameters containing start position, waypoints, and game settings.
  * @param adjacency - Road network graph mapping node IDs to their outgoing edges.
  * @param nodeCoordsMapInstance - Fast lookup wrapper for node [lng, lat] coordinates along the path.
  * @param geometryF32 - Raw binary buffer holding curved road geometry points for visuals.
  * @returns Combined node sequence, complete visual path coordinates, snapped target coords,
- * and a list of skipped waypoint indices, or `null` if copmletely unreachable.
  */
 export function executeMultiRoute(
     payload: CalcMultiRoutePayload,
     adjacency: Map<number, RoadEdge[]>,
     nodeCoordsMapInstance: TypedNodeCoordsMap,
     geometryF32: Float32Array | null,
+    yardTree: RBush<YardPolygonItem> | null = null,
 ): {
     combinedNodeSequence: number[];
     combinedPathCoords: [number, number][];
     snappedNodeIds: number[];
-    skippedWaypointIndices: number[];
 } | null {
     const {
         startId,
@@ -363,7 +448,6 @@ export function executeMultiRoute(
 
     const finishedSegments: TripSegment[] = [];
     const waypointIndicesForSegments: number[] = [];
-    const skippedWaypointIndices: number[] = [];
 
     let currentStartId = startId;
     let currentStartHeading = heading;
@@ -385,54 +469,31 @@ export function executeMultiRoute(
 
         if (!currentSegment) return null;
 
-        const previousSegment = finishedSegments[finishedSegments.length - 1];
-
-        if (
-            previousSegment &&
-            routeHasIllegalUTurn(
-                adjacency,
-                previousSegment.arrivalHeadingRad,
-                currentSegment.nodeSequence,
-            )
-        ) {
-            const directSegmentWithoutBadWaypoint = calculateSingleTripSegment(
-                adjacency,
-                nodeCoordsMapInstance,
-                geometryF32,
-                previousSegment.startNodeId,
-                previousSegment.startHeading,
-                previousSegment.startType,
-                waypointsNodeGroups[i]!,
-                waypointsCoords[i]!,
-                ownedDlcs,
-                routeMode,
-            );
-
-            const segmentBeforePrevious =
-                finishedSegments[finishedSegments.length - 2];
-
-            if (
-                directSegmentWithoutBadWaypoint &&
-                !routeHasIllegalUTurn(
-                    adjacency,
-                    segmentBeforePrevious?.arrivalHeadingRad,
-                    directSegmentWithoutBadWaypoint.nodeSequence,
-                )
-            ) {
-                finishedSegments.pop();
-                const badWaypointIndex = waypointIndicesForSegments.pop()!;
-                skippedWaypointIndices.push(badWaypointIndex);
-
-                currentSegment = directSegmentWithoutBadWaypoint;
-            }
-        }
-
         finishedSegments.push(currentSegment);
         waypointIndicesForSegments.push(i);
 
+        const seq = currentSegment.nodeSequence;
+        const arrivedFromNodeId =
+            seq.length >= 2 ? seq[seq.length - 2] : undefined;
+
+        const endPos = nodeCoordsMapInstance.get(currentSegment.endNodeId);
+        const nearYard =
+            isCoordNearYard(waypointsCoords[i]!, yardTree) ||
+            (endPos ? isCoordNearYard(endPos, yardTree) : false);
+
+        const currentStopInYard =
+            nearYard &&
+            isYardTurnaroundNode(
+                currentSegment.endNodeId,
+                arrivedFromNodeId,
+                adjacency,
+            );
+
+        const endEdges = adjacency.get(currentSegment.endNodeId) || [];
+
         currentStartId = currentSegment.endNodeId;
         currentStartHeading = currentSegment.arrivalCompassDegrees;
-        currentStartType = "road";
+        currentStartType = currentStopInYard ? "yard" : "road";
     }
 
     const combinedNodeSequence: number[] = [];
@@ -454,7 +515,6 @@ export function executeMultiRoute(
         combinedNodeSequence,
         combinedPathCoords,
         snappedNodeIds,
-        skippedWaypointIndices,
     };
 }
 
@@ -462,7 +522,6 @@ export interface FinalizeRouteParams {
     rawCoordinates: [number, number][];
     nodeSequence: number[];
     snappedNodeIds?: number[];
-    skippedWaypoints?: number[];
     cityNodes: WorkerCityArea[] | null;
     selectedGame: "ets2" | "ats";
     sdkScale: number;
@@ -482,7 +541,6 @@ export interface FinalPayload {
     sequenceManeuvers: Int8Array<ArrayBuffer>;
     sequenceExits: Int8Array<ArrayBuffer>;
     snappedNodeIds: number[];
-    skippedWaypoints: number[];
     endId: number | undefined;
 }
 
@@ -498,7 +556,6 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
         rawCoordinates,
         nodeSequence,
         snappedNodeIds,
-        skippedWaypoints,
         cityNodes,
         selectedGame,
         sdkScale,
@@ -574,7 +631,6 @@ export function finalizeAndSendRouteResult(params: FinalizeRouteParams) {
                 sequenceManeuvers,
                 sequenceExits,
                 snappedNodeIds: snappedNodeIds || [],
-                skippedWaypoints: skippedWaypoints || [],
                 endId: nodeSequence[nodeSequence.length - 1],
             },
         },

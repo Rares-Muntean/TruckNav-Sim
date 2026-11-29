@@ -238,6 +238,7 @@ export const useRouteController = (
         nodesCoordsBuffer: ArrayBuffer,
         graphBuffer: ArrayBuffer,
         geometryBuffer: ArrayBuffer,
+        yards: [number, number][][] = [],
     ) {
         if (!worker) return;
         const cityPayload = getWorkerCityData();
@@ -257,6 +258,7 @@ export const useRouteController = (
                     geometryBuffer: geometryBuffer,
                     cities: cityPayload,
                     scaleConfig: toRaw(mapScaleConfig.value),
+                    yards: toRaw(yards),
                 },
             },
             transferables,
@@ -469,11 +471,7 @@ export const useRouteController = (
         snappedWaypointNodeIds.value = res.snappedNodeIds || [];
 
         if (baseWaypoints) {
-            const skipped = res.skippedWaypoints || [];
-            waypointList.value =
-                skipped.length > 0
-                    ? baseWaypoints.filter((_, idx) => !skipped.includes(idx))
-                    : [...baseWaypoints];
+            waypointList.value = [...baseWaypoints];
         }
 
         const frozenRawPath = Object.freeze(res.displayPath);

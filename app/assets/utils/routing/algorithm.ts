@@ -82,9 +82,13 @@ function calculateTurnPenalty(
         );
         const angleDiff = Math.abs(getAngleDiff(startHeading, roadBearing));
 
+        if (startType === "yard") {
+            return angleDiff * 0.5;
+        }
+
         if (angleDiff > 75) return U_TURN_PENALTY;
         if (angleDiff > 45) return 1000;
-        return startType === "yard" ? 10 : 0;
+        return 0;
     }
 
     if (currentEdgeId !== startEdgeId && edge.hOut !== undefined) {
@@ -220,12 +224,14 @@ export const calculateRoute = (
     cache_costs[START_EDGE_ID] = 0;
     openHeap.push(START_EDGE_ID, 0);
 
-    let foundEndEdgeId: number | null = null;
+    const SNAP_PENALTY_FACTOR = 15;
+    let bestEndEdgeId: number | null = null;
+    let bestEndTotalCost = Infinity;
     let iterations = 0;
 
     while (openHeap.size() > 0) {
         iterations++;
-        if (iterations > maxIterations) return null;
+        if (iterations > maxIterations) break;
 
         const currentEdgeId = openHeap.pop();
         if (currentEdgeId === undefined) break;
@@ -238,16 +244,25 @@ export const calculateRoute = (
                 ? start
                 : edge_target[currentEdgeId]!;
 
-        if (possibleEnds.has(currentId)) {
-            foundEndEdgeId = currentEdgeId;
+        const currentG = cache_costs[currentEdgeId]!;
+
+        if (bestEndEdgeId !== null && currentG >= bestEndTotalCost) {
             break;
+        }
+
+        if (possibleEnds.has(currentId)) {
+            const totalWithSnap =
+                currentG + getHeuristic(currentId) * SNAP_PENALTY_FACTOR;
+            if (totalWithSnap < bestEndTotalCost) {
+                bestEndTotalCost = totalWithSnap;
+                bestEndEdgeId = currentEdgeId;
+            }
         }
 
         const currentArrivalHeading =
             currentEdgeId === START_EDGE_ID ? 0 : edge_hIn[currentEdgeId];
         const prevId =
             currentEdgeId === START_EDGE_ID ? -1 : edge_source[currentEdgeId];
-        const currentG = cache_costs[currentEdgeId]!;
 
         const neighbors = adjacency.get(currentId);
         if (!neighbors) continue;
@@ -324,9 +339,9 @@ export const calculateRoute = (
         }
     }
 
-    if (foundEndEdgeId === null) return null;
+    if (bestEndEdgeId === null) return null;
 
-    return reconstructPath(foundEndEdgeId, start, START_EDGE_ID, flatCoords);
+    return reconstructPath(bestEndEdgeId, start, START_EDGE_ID, flatCoords);
 };
 
 export const mergeClosePoints = (

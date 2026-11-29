@@ -70,7 +70,7 @@ const {
 const { settings: desktopSettings } = useDesktopSettings();
 
 // Map Areas Data
-const { loadLocationData, findDestinationCoords, mapScaleConfig } =
+const { loadLocationData, findDestinationCoords, mapScaleConfig, yardsData } =
     useCityData();
 
 // Check Platform
@@ -506,7 +506,7 @@ onMounted(async () => {
             const { nodes, graphBuffer, geometryBuffer } = graphData;
             if (!nodes || !graphBuffer || !geometryBuffer) return;
 
-            initWorkerData(nodes, graphBuffer, geometryBuffer);
+            initWorkerData(nodes, graphBuffer, geometryBuffer, yardsData.value);
 
             setupRouteLayer();
             initCameraListeners();

@@ -48,3 +48,11 @@ export interface NodeIndexItem {
     id: number;
     coord: [number, number];
 }
+
+export interface YardPolygonItem {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    ring: [number, number][];
+}
