@@ -176,6 +176,10 @@
         "typography": "排版字体",
         "units": "单位"
     },
+    "sheetSlide": {
+        "routes": "路线",
+        "stops": "停靠点"
+    },
     "languages": {
         "czech": "捷克语",
         "dutch": "荷兰语",

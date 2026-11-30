@@ -176,6 +176,10 @@
         "typography": "Tipografie",
         "units": "Unități"
     },
+    "sheetSlide": {
+        "routes": "Rute",
+        "stops": "Opriri"
+    },
     "languages": {
         "czech": "Cehă",
         "dutch": "Olandeză",

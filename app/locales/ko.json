@@ -176,6 +176,10 @@
         "typography": "서체 설정",
         "units": "단위"
     },
+    "sheetSlide": {
+        "routes": "경로",
+        "stops": "경유지"
+    },
     "languages": {
         "czech": "체코어",
         "dutch": "네덜란드어",

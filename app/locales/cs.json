@@ -176,6 +176,10 @@
         "typography": "Typografie",
         "units": "Jednotky"
     },
+    "sheetSlide": {
+        "routes": "Trasy",
+        "stops": "Zastávky"
+    },
     "languages": {
         "czech": "Čeština",
         "dutch": "Nizozemština",
