@@ -198,6 +198,14 @@ export const useRouteController = (
                     newColor,
                 );
             }
+
+            if (map.value && map.value.getLayer("alt-routes-line")) {
+                map.value.setPaintProperty(
+                    "alt-routes-line",
+                    "line-color",
+                    darkenColor(newColor, 0.3),
+                );
+            }
         },
     );
 
