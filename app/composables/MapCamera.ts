@@ -12,9 +12,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
     let targetCoords: [number, number] | null = null;
     let targetHeading: number = 0;
 
-    let previousCoords: [number, number] | null = null;
-    let previousHeading: number = 0;
-    let lastTargetUpdateTime: number = 0;
+    let lastFrameTime = 0;
 
     let currentTruckCoords: [number, number] | null = null;
     let currentTruckHeading: number = 0;
@@ -124,19 +122,29 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
     const renderLoop = () => {
         const now = performance.now();
+        const dt = lastFrameTime ? (now - lastFrameTime) / 1000 : 0.016;
+        lastFrameTime = now;
 
-        if (map.value && targetCoords && previousCoords && currentTruckCoords) {
-            const elapsed = now - lastTargetUpdateTime;
-            const progress = Math.min(elapsed / 120, 1);
+        if (map.value && targetCoords && currentTruckCoords) {
+            const dLng = targetCoords[0] - currentTruckCoords[0];
+            const dLat = targetCoords[1] - currentTruckCoords[1];
+            const dHeading = targetHeading - currentTruckHeading;
 
-            currentTruckCoords[0] =
-                previousCoords[0] +
-                (targetCoords[0] - previousCoords[0]) * progress;
-            currentTruckCoords[1] =
-                previousCoords[1] +
-                (targetCoords[1] - previousCoords[1]) * progress;
-            currentTruckHeading =
-                previousHeading + (targetHeading - previousHeading) * progress;
+            const isClose =
+                Math.abs(dLng) < 1e-7 &&
+                Math.abs(dLat) < 1e-7 &&
+                Math.abs(dHeading) < 0.05;
+
+            if (dt > 0.25 || isClose) {
+                currentTruckCoords[0] = targetCoords[0];
+                currentTruckCoords[1] = targetCoords[1];
+                currentTruckHeading = targetHeading;
+            } else {
+                const progress = 1 - Math.exp(-15 * Math.max(dt, 0.001));
+                currentTruckCoords[0] += dLng * progress;
+                currentTruckCoords[1] += dLat * progress;
+                currentTruckHeading += dHeading * progress;
+            }
 
             const isTargetAtOrigin =
                 targetCoords[0] === 0 && targetCoords[1] === 0;
@@ -176,6 +184,8 @@ export const useMapCamera = (map: Ref<Map | null>) => {
     };
 
     const startRenderLoop = () => {
+        lastFrameTime = 0;
+
         if (!animationFrameId) {
             animationFrameId = requestAnimationFrame(renderLoop);
         }
@@ -190,7 +200,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
     const resetTruck = () => {
         targetCoords = null;
-        previousCoords = null;
+        lastFrameTime = 0;
         currentTruckCoords = null;
         lastJumpLng = NaN;
         if (markerEl) {
@@ -348,8 +358,6 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         if (!map.value) return;
 
         if (!currentTruckCoords) {
-            previousCoords = [...coords] as [number, number];
-            previousHeading = heading;
             currentTruckCoords = [...coords] as [number, number];
             currentTruckHeading = heading;
             targetCoords = [...coords] as [number, number];
@@ -372,26 +380,19 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
     const followTruck = (coords: [number, number], heading: number) => {
         if (!map.value) return;
-        if (coords[0] === 0 && coords[1] === 0) return;
 
-        if (currentTruckCoords) {
-            previousCoords = [...currentTruckCoords] as [number, number];
-            previousHeading = currentTruckHeading;
-        } else {
-            previousCoords = [...coords] as [number, number];
-            previousHeading = heading;
+        if (!currentTruckCoords) {
             currentTruckCoords = [...coords] as [number, number];
             currentTruckHeading = heading;
         }
 
         targetCoords = [...coords] as [number, number];
 
-        let hDiff = heading - previousHeading;
-        while (hDiff < -180) hDiff += 360;
-        while (hDiff > 180) hDiff -= 360;
-        targetHeading = previousHeading + hDiff;
+        let hDiff = (heading - currentTruckHeading) % 360;
+        if (hDiff < -180) hDiff += 360;
+        if (hDiff > 180) hDiff -= 360;
 
-        lastTargetUpdateTime = performance.now();
+        targetHeading = currentTruckHeading + hDiff;
     };
 
     const lockCamera = () => {
