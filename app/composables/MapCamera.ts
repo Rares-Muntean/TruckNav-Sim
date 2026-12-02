@@ -192,6 +192,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         targetCoords = null;
         previousCoords = null;
         currentTruckCoords = null;
+        lastJumpLng = NaN;
         if (markerEl) {
             markerEl.style.display = "none";
         }
@@ -210,6 +211,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             if (!e.originalEvent) return;
 
             isCameraLocked.value = false;
+            lastJumpLng = NaN;
             easingUntil = 0;
 
             if (autoLockTimer) {
@@ -248,6 +250,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         const duration = options.duration ?? 800;
 
         easingUntil = performance.now() + duration;
+        lastJumpLng = NaN;
 
         map.value.easeTo({
             ...options,
@@ -344,6 +347,15 @@ export const useMapCamera = (map: Ref<Map | null>) => {
     const focusTruckInitial = (coords: [number, number], heading: number) => {
         if (!map.value) return;
 
+        if (!currentTruckCoords) {
+            previousCoords = [...coords] as [number, number];
+            previousHeading = heading;
+            currentTruckCoords = [...coords] as [number, number];
+            currentTruckHeading = heading;
+            targetCoords = [...coords] as [number, number];
+            targetHeading = heading;
+        }
+
         isHeadingActive.value = true;
         isNorthActive.value = false;
         isCameraLocked.value = true;
@@ -360,6 +372,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
     const followTruck = (coords: [number, number], heading: number) => {
         if (!map.value) return;
+        if (coords[0] === 0 && coords[1] === 0) return;
 
         if (currentTruckCoords) {
             previousCoords = [...currentTruckCoords] as [number, number];
@@ -384,6 +397,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
     const lockCamera = () => {
         if (!map.value) return;
         isCameraLocked.value = true;
+        lastJumpLng = NaN;
     };
 
     const startNavigationMode = (coords: [number, number], heading: number) => {
@@ -393,7 +407,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         isHeadingActive.value = true;
         isNorthActive.value = false;
 
-        targetCoords = coords;
+        targetCoords = [...coords] as [number, number];
         targetHeading = heading;
 
         easeCameraTo({

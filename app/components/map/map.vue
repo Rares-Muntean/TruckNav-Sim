@@ -151,12 +151,7 @@ useVoiceNavigation({
     isActive: isVoiceNavActive,
 });
 
-const isTruckSpawned = computed(() => {
-    return (
-        truckCoords.value &&
-        (truckCoords.value[0] !== 0 || truckCoords.value[1] !== 0)
-    );
-});
+const isTruckSpawned = computed(() => truckCoords.value !== null);
 
 const isMapReady = computed(
     () =>
@@ -488,17 +483,17 @@ onMounted(async () => {
     }
 
     try {
-        const mapInstance = await initializeMap(mapEl.value);
-        map.value = markRaw(mapInstance);
-        if (!map.value) return;
-
         const initialTruckImg = await generateTruckIcon(
             activeSettings.value.arrowColor,
             activeSettings.value.discColor,
             activeSettings.value.discEnabled,
         );
 
-        map.value.on("load", async () => {
+        const mapInstance = await initializeMap(mapEl.value);
+        map.value = markRaw(mapInstance);
+        if (!map.value) return;
+
+        const handleMapLoad = async () => {
             initMarker(initialTruckImg.src, settings.value.truckMarkerSize);
             const graphData = await initializeGraphData();
             if (!graphData) return;
@@ -510,7 +505,20 @@ onMounted(async () => {
 
             setupRouteLayer();
             initCameraListeners();
-        });
+
+            if (
+                truckCoords.value &&
+                (truckCoords.value[0] !== 0 || truckCoords.value[1] !== 0)
+            ) {
+                followTruck(truckCoords.value, truckHeading.value);
+            }
+        };
+
+        if (map.value.loaded()) {
+            await handleMapLoad();
+        } else {
+            map.value.on("load", handleMapLoad);
+        }
 
         map.value.on("click", async (e) => {
             const features = map.value!.queryRenderedFeatures(e.point, {
@@ -576,7 +584,7 @@ function resetJob() {
 }
 
 function onTelemetryUpdate() {
-    if (!truckCoords.value || !map.value) return;
+    if (!truckCoords.value || !map.value || !gameConnected.value) return;
 
     followTruck(truckCoords.value, truckHeading.value);
 

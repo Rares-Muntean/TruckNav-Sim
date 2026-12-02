@@ -11,11 +11,11 @@ export function getTruckState(
     speedSamples: number[],
     maxSamples: number,
 ) {
-    const { x, z } = data.truck.current.position;
-    let truckCoords: [number, number];
+    const { x, z, y } = data.truck.current.position;
+    let truckCoords: [number, number] | null;
 
-    if (Math.abs(x) < 0.001 && Math.abs(z) < 0.001) {
-        truckCoords = [0, 0];
+    if (Math.abs(x) < 0.001 && Math.abs(y) < 0.001 && Math.abs(z) < 0.001) {
+        truckCoords = null;
     } else {
         truckCoords =
             selectedGame === "ets2"
@@ -299,7 +299,7 @@ export function formatCompactNumber(value: number): string {
 function getCorrectHeading(
     rawGameHeading: number,
     truckSpeed: number,
-    currentCoords: [number, number],
+    currentCoords: [number, number] | null,
     lastPosition: [number, number] | null,
     headingOffset: number,
 ) {
@@ -307,7 +307,7 @@ function getCorrectHeading(
 
     const rawDegrees = -rawGameHeading * 360;
 
-    if (lastPosition && truckSpeed > 10) {
+    if (currentCoords && lastPosition && truckSpeed > 10) {
         const dist = Math.sqrt(
             Math.pow(currentCoords[0] - lastPosition[0], 2) +
                 Math.pow(currentCoords[1] - lastPosition[1], 2),

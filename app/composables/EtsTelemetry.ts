@@ -19,7 +19,7 @@ import type {
 } from "~/types";
 
 const truckState = reactive<TruckState>({
-    truckCoords: [0, 0],
+    truckCoords: null,
     truckHeading: 0,
     truckSpeed: 0,
     averageSpeed: 80,
@@ -339,7 +339,7 @@ export function useEtsTelemetry() {
         });
 
         Object.assign(truckState, {
-            truckCoords: [0, 0],
+            truckCoords: null,
             truckHeading: 0,
             truckSpeed: 0,
         });

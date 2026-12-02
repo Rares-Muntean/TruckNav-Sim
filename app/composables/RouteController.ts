@@ -90,6 +90,7 @@ export const useRouteController = (
     const selectedRouteMode = ref<RouteMode>(activeSettings.value.routeMode);
 
     let nextRequestId = 0;
+    let routeId = 0;
 
     function computeEtaParts(gameHours: number, realHours: number) {
         const usesRealTime = settings.value.routeTimeMode === "real";
@@ -295,6 +296,7 @@ export const useRouteController = (
             return;
         }
 
+        const currentId = ++routeId;
         isCalculating.value = true;
         routeFound.value = null;
 
@@ -304,6 +306,7 @@ export const useRouteController = (
                 truckHeading,
                 50,
             );
+            if (currentId !== routeId) return;
 
             if (!startConfig) {
                 isCalculating.value = false;
@@ -376,6 +379,7 @@ export const useRouteController = (
                     );
                 }),
             );
+            if (currentId !== routeId) return;
 
             const seenKeys = new Set<string>();
             const builtRouteOptions: RouteOption[] = [];
@@ -467,6 +471,7 @@ export const useRouteController = (
         selectedRouteMode.value = option.mode;
         isRouteActive.value = true;
         currentRouteIndex.value = 0;
+        lastMathPos.value = null;
         endNodeId.value = res.endId ?? null;
         snappedWaypointNodeIds.value = res.snappedNodeIds || [];
 
@@ -1236,9 +1241,6 @@ export const useRouteController = (
             nextTurnDistance.value = 0;
         }
 
-        const now = Date.now();
-        if (now - lastRecalcTime.value < 5000) return;
-
         if (isTruckInYard.value) {
             activeThreshold = 0.05;
         } else if (isYardStart.value) {
@@ -1250,8 +1252,16 @@ export const useRouteController = (
         }
 
         if (minSqDist > activeThreshold) {
-            if (!isCalculating.value && waypointList.value.length > 0) {
-                lastRecalcTime.value = now;
+            if (
+                isCalculating.value ||
+                Date.now() - lastRecalcTime.value < 5000
+            ) {
+                lastMathPos.value = null;
+                return;
+            }
+
+            if (waypointList.value.length > 0) {
+                lastRecalcTime.value = Date.now();
                 console.log("Deviation detected! Recalculating...");
                 handleMultiRouteCalculation(
                     truckCoords,
@@ -1268,6 +1278,7 @@ export const useRouteController = (
 
     function clearRouteState() {
         if (!map.value) return;
+        routeId++;
 
         deleteMapLibreData(map.value, "route-line");
         deleteMapLibreData(map.value, "destination-source");
