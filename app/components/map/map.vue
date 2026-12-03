@@ -53,6 +53,7 @@ const {
     gameConnected,
     truckCoords,
     truckHeading,
+    truckSpeed,
     hasActiveJob,
     destinationCity,
     scale,
@@ -586,7 +587,7 @@ function resetJob() {
 function onTelemetryUpdate() {
     if (!truckCoords.value || !map.value || !gameConnected.value) return;
 
-    followTruck(truckCoords.value, truckHeading.value);
+    followTruck(truckCoords.value, truckHeading.value, truckSpeed.value);
 
     if (isRouteActive.value) {
         updateRouteProgress(

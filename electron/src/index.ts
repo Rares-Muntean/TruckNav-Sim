@@ -58,8 +58,6 @@ let isQuittingForRpcCleanup = false;
 // Graceful handling of unhandled errors.
 unhandled();
 
-app.commandLine.appendSwitch("disable-renderer-backgrounding");
-app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 
@@ -161,10 +159,14 @@ app.on("browser-window-created", (_, window) => {
         window.webContents.setBackgroundThrottling(false);
     });
 
-    window.webContents.setBackgroundThrottling(false);
+    window.on("hide", () => {
+        window.webContents.setBackgroundThrottling(true);
+    });
 
     window.webContents.on("did-finish-load", () => {
-        window.webContents.setBackgroundThrottling(false);
+        window.webContents.setBackgroundThrottling(
+            forceKeepHidden || !window.isVisible(),
+        );
     });
 
     (window as any).on("minimize", (event: any) => {
@@ -196,7 +198,7 @@ if (!gotTheLock) {
             powerSaveBlocker.start("prevent-app-suspension");
 
             startTelemetryServer();
-            startWebServer();
+            await startWebServer();
             setupContentSecurityPolicy(myCapacitorApp.getCustomURLScheme());
             if (appSettings.rpcEnabled) {
                 await initDiscordRpc();
@@ -329,7 +331,7 @@ async function startTelemetryServer() {
             app.getPath("userData"),
             "telemetry-crash-log.txt",
         );
-        const logStream = createWriteStream(logPath, { flags: "a" });
+        const logStream = createWriteStream(logPath, { flags: "w" });
 
         logStream.write(`\n\n--- App Boot: ${new Date().toISOString()} ---\n`);
         logStream.write(`Path: ${serverPath}\nPackaged: ${app.isPackaged}\n\n`);
@@ -760,7 +762,7 @@ ipcMain.handle("get-downloaded-maps", () => {
 
     try {
         return readdirSync(mapsDir, { withFileTypes: true })
-            .filter((dirent) => dirent.isDirectory)
+            .filter((dirent) => dirent.isDirectory())
             .map((dirent) => dirent.name);
     } catch (e) {
         return [];

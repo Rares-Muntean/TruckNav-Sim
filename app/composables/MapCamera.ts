@@ -25,6 +25,8 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
     let markerEl: HTMLDivElement | null = null;
 
+    let wasMoving = false;
+
     const initMarker = (imgSrc: string, size: number) => {
         if (!map.value) return;
         if (!markerEl) {
@@ -129,6 +131,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             const dLng = targetCoords[0] - currentTruckCoords[0];
             const dLat = targetCoords[1] - currentTruckCoords[1];
             const dHeading = targetHeading - currentTruckHeading;
+            const moved = dLng !== 0 || dLat !== 0 || dHeading !== 0;
 
             const isClose =
                 Math.abs(dLng) < 1e-7 &&
@@ -177,9 +180,12 @@ export const useMapCamera = (map: Ref<Map | null>) => {
                     });
                 }
             }
+
+            if (moved && (!isCameraLocked.value || isTargetAtOrigin)) {
+                updateMarkerTransform();
+            }
         }
 
-        updateMarkerTransform();
         animationFrameId = requestAnimationFrame(renderLoop);
     };
 
@@ -202,6 +208,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         targetCoords = null;
         lastFrameTime = 0;
         currentTruckCoords = null;
+        wasMoving = false;
         lastJumpLng = NaN;
         if (markerEl) {
             markerEl.style.display = "none";
@@ -215,7 +222,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
         map.value.on("resize", updateCachedPadding);
 
-        map.value.on("move", updateMarkerTransform);
+        map.value.on("render", updateMarkerTransform);
 
         const onUserInteractionStart = (e: any) => {
             if (!e.originalEvent) return;
@@ -378,7 +385,11 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         });
     };
 
-    const followTruck = (coords: [number, number], heading: number) => {
+    const followTruck = (
+        coords: [number, number],
+        heading: number,
+        speed: number = 1,
+    ) => {
         if (!map.value) return;
 
         if (!currentTruckCoords) {
@@ -386,12 +397,23 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             currentTruckHeading = heading;
         }
 
-        targetCoords = [...coords] as [number, number];
-
         let hDiff = (heading - currentTruckHeading) % 360;
         if (hDiff < -180) hDiff += 360;
         if (hDiff > 180) hDiff -= 360;
 
+        if (speed > 0) {
+            wasMoving = true;
+        } else if (wasMoving) {
+            wasMoving = false;
+        } else if (targetCoords) {
+            const dLng = Math.abs(coords[0] - targetCoords[0]);
+            const dLat = Math.abs(coords[1] - targetCoords[1]);
+            if (dLng < 2e-5 && dLat < 2e-5 && Math.abs(hDiff) < 0.25) {
+                return;
+            }
+        }
+
+        targetCoords = [...coords] as [number, number];
         targetHeading = currentTruckHeading + hDiff;
     };
 
@@ -445,7 +467,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
 
         if (map.value) {
             map.value.off("resize", updateCachedPadding);
-            map.value.off("move", updateMarkerTransform);
+            map.value.off("render", updateMarkerTransform);
         }
 
         if (markerEl) {

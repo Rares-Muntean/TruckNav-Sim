@@ -34,7 +34,6 @@ const metricImperialOptions = computed(() => [
     { label: t("settings.imperial"), value: "imperial" },
 ]);
 
-const isMetric = computed(() => activeSettings.value.units === "metric");
 const rpcEnabled = computed(() => desktopSettings.value.rpcEnabled);
 const autoStartEnabled = computed(() => settings.value.autoStartNav);
 
@@ -95,6 +94,12 @@ const languageItems = computed(() => [
         value: "zh" as LocaleCode,
         icon: "flag:cn-4x3",
     },
+]);
+
+const fpsOptions = computed(() => [
+    { label: "30", value: 30 },
+    { label: "60", value: 60 },
+    { label: "Native", value: 0 },
 ]);
 
 const currentLanguageLabel = computed(() => {
@@ -256,6 +261,30 @@ onMounted(async () => {
                         </div>
 
                         <Switch :is-active="rpcEnabled" />
+                    </div>
+
+                    <div class="small-separator"></div>
+
+                    <div class="option setting stacked vertical">
+                        <div class="option-title">
+                            <div class="icon-wrapper">
+                                <Icon
+                                    name="lucide:route-arrow-right"
+                                    class="icon"
+                                />
+                            </div>
+
+                            <p>{{ t("settings.routeMode") }}</p>
+                        </div>
+
+                        <SegmentedControl
+                            size="normal"
+                            :options="fpsOptions"
+                            :model-value="settings.fpsLimit"
+                            @update:model-value="
+                                updateGlobal('fpsLimit', $event as 0 | 30 | 60)
+                            "
+                        />
                     </div>
 
                     <div class="small-separator"></div>

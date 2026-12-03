@@ -12,7 +12,7 @@ export async function initializeMap(
     container: HTMLElement,
 ): Promise<MapLibreGl> {
     const { settings, activeSettings } = useSettings();
-    const { isMobile } = usePlatform();
+    const { isMobile, isElectron, isWeb } = usePlatform();
 
     const baseUrl = window.location.origin;
 
@@ -28,17 +28,31 @@ export async function initializeMap(
         const folder = getActiveMapFolder(settings.value);
         let pmtilesInstance: InstanceType<typeof PMTiles>;
 
-        if (isMobile.value) {
-            try {
-                const localServerUrl = `http://localhost:8765/maps/${folder}/map-data/tiles/${fileName}.mp3`;
-                pmtilesInstance = new PMTiles(localServerUrl);
-                pmtilesInstance.source.getKey = () => key;
+        const rangeUrl = isMobile.value
+            ? `http://localhost:8765/maps/${folder}/map-data/tiles/${fileName}.mp3`
+            : isElectron.value || isWeb.value
+            ? await getMapFileUrl(folder, `map-data/tiles/${fileName}.mp3`)
+            : null;
 
-                const testCheck = await fetch(localServerUrl, {
+        if (rangeUrl) {
+            try {
+                const testCheck = await fetch(rangeUrl, {
                     headers: { Range: "bytes=0-10" },
                 });
-                if (!testCheck.ok) throw new Error("Local server failed");
 
+                if (
+                    !testCheck.ok ||
+                    (!isMobile.value && testCheck.status !== 206)
+                ) {
+                    await testCheck.body?.cancel();
+                    throw new Error(
+                        `Range server failed (${testCheck.status})`,
+                    );
+                }
+                await testCheck.body?.cancel();
+
+                pmtilesInstance = new PMTiles(rangeUrl);
+                pmtilesInstance.source.getKey = () => key;
                 protocol.add(pmtilesInstance);
 
                 const meta: any = await pmtilesInstance
@@ -177,6 +191,12 @@ export async function initializeMap(
         return baseEtsCenter;
     };
 
+    const pixelRatio = isElectron.value
+        ? Math.min(window.devicePixelRatio, 1.25)
+        : Math.min(window.devicePixelRatio, 1.6);
+
+    const maxTileCacheSize = isElectron.value ? null : 200;
+
     const gameMap = {
         ets: {
             container,
@@ -191,9 +211,11 @@ export async function initializeMap(
             collectResourceTiming: false,
             maxBounds: getEtsBounds(),
 
-            pixelRatio: Math.min(window.devicePixelRatio, 1.7),
+            pixelRatio: pixelRatio,
 
-            maxTileCacheSize: 250,
+            maxTileCacheSize: maxTileCacheSize,
+            renderWorldCopies: false,
+            refreshExpiredTiles: false,
         },
 
         ats: {
@@ -209,9 +231,11 @@ export async function initializeMap(
             collectResourceTiming: false,
             maxBounds: getAtsBounds(),
 
-            pixelRatio: Math.min(window.devicePixelRatio, 1.7),
+            pixelRatio: pixelRatio,
 
-            maxTileCacheSize: 250,
+            maxTileCacheSize: maxTileCacheSize,
+            renderWorldCopies: false,
+            refreshExpiredTiles: false,
         },
     };
 

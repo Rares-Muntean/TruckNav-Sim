@@ -6,8 +6,7 @@
     cursor: pointer;
     font-family: inherit;
 
-    backdrop-filter: $backdrop-filter;
-    background-color: rgba($color: $primaryColor, $alpha: 0.8);
+    background-color: rgba($color: $primaryColor, $alpha: 0.85);
     outline: $el-border-design;
     border-radius: $default-border-radius;
     overflow: hidden;

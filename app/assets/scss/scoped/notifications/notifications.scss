@@ -15,8 +15,7 @@
     border: 1px solid $primaryAccentColor;
     border-radius: $default-border-radius;
 
-    backdrop-filter: $backdrop-filter;
-    background-color: rgba($color: $primaryColor, $alpha: 0.6);
+    background-color: rgba($color: $primaryColor, $alpha: 0.9);
     padding: 6px 12px;
     color: $white-font-text;
     font-size: 1.6rem;

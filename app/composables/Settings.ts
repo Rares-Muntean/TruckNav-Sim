@@ -66,6 +66,7 @@ export interface AppSettingsState {
     mapElFontScale: number;
     showBuildings: boolean;
     autoStartNav: boolean;
+    fpsLimit: 0 | 30 | 60;
 }
 
 const DEFAULT_PROFILE: GameProfile = {
@@ -117,6 +118,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     autoStartNav: false,
     mapElFontScale: 0,
     showBuildings: true,
+    fpsLimit: 60,
 };
 
 const STORAGE_KEY = "truck-nav-settings";
@@ -295,6 +297,7 @@ export const useSettings = () => {
         settings.value.routeTimeMode = DEFAULT_SETTINGS.routeTimeMode;
         settings.value.uiScale = DEFAULT_SETTINGS.uiScale;
         settings.value.autoStartNav = DEFAULT_SETTINGS.autoStartNav;
+        settings.value.fpsLimit = DEFAULT_SETTINGS.fpsLimit;
 
         settings.value.activeUiComponents = [
             ...DEFAULT_SETTINGS.activeUiComponents,
