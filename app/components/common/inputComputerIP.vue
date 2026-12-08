@@ -153,6 +153,7 @@ const connectedValue = computed(() => {
                         <input
                             id="ip"
                             v-model="ipInput"
+                            enterkeyhint="search"
                             type="text"
                             name="ip"
                             :placeholder="t('input.placeholder')"

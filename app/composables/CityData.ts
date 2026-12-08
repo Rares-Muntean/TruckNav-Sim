@@ -7,6 +7,8 @@ import type { WorkerCityArea } from "~/assets/utils/routing/routeStats";
 import { getMapFileUrl } from "~/assets/utils/shared/fileManager";
 import countryList from "country-list";
 import states from "us-state-converter";
+import type { SearchItem } from "~/components/navigation/searchBar.vue";
+import { cleanText } from "~/assets/utils/telemetry/helpers";
 
 // --- Types ---
 export interface ScsCityArea {
@@ -39,6 +41,17 @@ export interface LocationData {
     city: string;
     country: string;
     coords: [number, number];
+}
+
+interface RawSearchItem {
+    ca: string;
+    c?: string;
+    n: string;
+    t: string;
+    co: string;
+    x: number;
+    y: number;
+    s?: string;
 }
 
 interface GeoJsonProperties {
@@ -83,6 +96,7 @@ const companiesData = shallowRef<GeoJsonCollection | null>(null);
 const busStationsData = shallowRef<GeoJsonCollection | null>(null);
 const realCompanyModData = shallowRef<RealCompanyModFallback | null>(null);
 const yardsData = shallowRef<[number, number][][]>([]);
+const searchData = shallowRef<SearchItem[]>([]);
 const mapScaleConfig = shallowRef<MapScaleConfig>({
     ruralScale: 19,
     urbanScale: 3,
@@ -120,6 +134,7 @@ export function useCityData() {
         villageData.value = null;
         companiesData.value = null;
         yardsData.value = [];
+        searchData.value = [];
         busStationsData.value = null;
         realCompanyModData.value = null;
 
@@ -151,6 +166,10 @@ export function useCityData() {
                 folder,
                 "map-data/yards.geojson",
             );
+            const searchUrl = await getMapFileUrl(
+                folder,
+                "map-data/search.json",
+            );
 
             const [
                 citiesData,
@@ -158,12 +177,14 @@ export function useCityData() {
                 busStationsDataRes,
                 scaleData,
                 yardsRes,
+                searchRes,
             ] = await Promise.all([
                 fetchSafe<ScsCity[]>(citiesUrl),
                 fetchSafe<GeoJsonCollection>(companiesUrl),
                 fetchSafe<GeoJsonCollection>(busStationsUrl),
                 fetchSafe<MapScaleConfig>(scaleUrl),
                 fetchSafe<YardGeojson>(yardsUrl),
+                fetchSafe<RawSearchItem[]>(searchUrl),
             ]);
 
             if (citiesData) scsCitiesData.value = citiesData;
@@ -176,6 +197,30 @@ export function useCityData() {
                         (ring): ring is [number, number][] =>
                             Array.isArray(ring) && ring.length >= 3,
                     );
+            }
+            if (searchRes) {
+                searchData.value = searchRes.map((item) => {
+                    const countryCode = formatCountryToken(item.co);
+
+                    return {
+                        category: item.ca,
+                        city: item.c,
+                        name: item.n,
+                        token: item.t,
+                        country: countryCode,
+                        lng: item.x,
+                        lat: item.y,
+                        sprite: item.s,
+                        searchText: cleanText(
+                            `${item.n} ${item.c ?? ""} ${
+                                item.t
+                            } ${countryCode} ${item.co} ${item.ca.replace(
+                                /_/g,
+                                " ",
+                            )}`,
+                        ).toLowerCase(),
+                    };
+                });
             }
 
             if (scaleData) {
@@ -430,21 +475,33 @@ export function useCityData() {
         return { city: "Open Road", country: "", coords: [0, 0] };
     }
 
-    const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+    const COUNTRY_OVERRIDES: Record<string, string> = {
+        netherlands: "NL",
+        russia: "RU",
+        turkey: "TR",
+        czech: "CZ",
+        uk: "GB",
+        bosnia: "BA",
+        moldova: "MD",
+        macedonia: "MK",
+        kosovo: "XK",
+    };
+
     function formatCountryToken(token?: string): string {
         if (!token) return "";
         const clean = token.replace(/_/g, " ").trim();
         if (clean.length === 2) return clean.toUpperCase();
 
-        const state = states(clean) as any;
-        const stateCode = state?.usps;
-        if (stateCode) return stateCode;
+        const override = COUNTRY_OVERRIDES[clean.toLowerCase()];
+        if (override) return override;
+
+        if (settings.value.selectedGame === "ats") {
+            const state = states(clean) as any;
+            if (state?.usps) return state.usps;
+        }
 
         const countryCode = countryList.getCode(clean);
         if (countryCode) return countryCode;
-
-        if (clean.toLowerCase() === "czech") return "CZ";
-        if (clean.toLowerCase() === "uk") return "GB";
 
         return clean.toUpperCase();
     }
@@ -453,6 +510,7 @@ export function useCityData() {
         scsCitiesData,
         mapScaleConfig,
         yardsData,
+        searchData,
         loadLocationData,
         getGameLocationName: getLocationDataFromCoords,
         getWorkerCityData,

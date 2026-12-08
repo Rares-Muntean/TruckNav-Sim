@@ -1,6 +1,6 @@
 import { ref, onUnmounted } from "vue";
 import type { Ref } from "vue";
-import type { Map } from "maplibre-gl";
+import { Padding, type Map } from "maplibre-gl";
 
 export const useMapCamera = (map: Ref<Map | null>) => {
     const isCameraLocked = ref(false);
@@ -261,20 +261,31 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         map.value.on("dragend", onUserInteractionEnd);
     };
 
-    const easeCameraTo = (options: any) => {
+    const flyCameraTo = (options: any) => {
         if (!map.value) return;
 
-        const duration = options.duration ?? 800;
+        let duration = options.duration ?? 800;
+
+        if (options.duration === undefined && options.center) {
+            const currentCenter = map.value.getCenter();
+            const dist = Math.hypot(
+                options.center[0] - currentCenter.lng,
+                options.center[1] - currentCenter.lat,
+            );
+            duration = Math.min(
+                2200,
+                Math.max(700, Math.round(700 + dist * 70)),
+            );
+        }
 
         easingUntil = performance.now() + duration;
         lastJumpLng = NaN;
 
-        map.value.easeTo({
+        map.value.flyTo({
+            curve: 0.8,
             ...options,
             duration,
             essential: true,
-            easing: (t: number) =>
-                t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
         });
     };
 
@@ -289,7 +300,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             isHeadingActive.value = false;
             isCameraLocked.value = true;
 
-            easeCameraTo({
+            flyCameraTo({
                 center: centerPos,
                 bearing: 0,
                 pitch: map.value.getPitch(),
@@ -313,7 +324,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             isNorthActive.value = false;
             isCameraLocked.value = true;
 
-            easeCameraTo({
+            flyCameraTo({
                 center: centerPos,
                 bearing: currentTruckHeading,
                 pitch: map.value.getPitch(),
@@ -341,7 +352,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         isCameraLocked.value = true;
 
         if (isHeadingActive.value) {
-            easeCameraTo({
+            flyCameraTo({
                 center: centerPos,
                 bearing: currentTruckHeading,
                 pitch: currentPitch,
@@ -350,7 +361,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
                 padding: getPadding(),
             });
         } else if (isNorthActive.value) {
-            easeCameraTo({
+            flyCameraTo({
                 center: centerPos,
                 bearing: 0,
                 pitch: currentPitch,
@@ -359,6 +370,28 @@ export const useMapCamera = (map: Ref<Map | null>) => {
                 padding: getPadding(),
             });
         }
+    };
+
+    const easeToPoint = (coords: [number, number]) => {
+        if (!map.value) return;
+
+        if (autoLockTimer) {
+            clearTimeout(autoLockTimer);
+            autoLockTimer = null;
+        }
+
+        isCameraLocked.value = false;
+        isHeadingActive.value = false;
+        isNorthActive.value = false;
+        lastJumpLng = NaN;
+
+        flyCameraTo({
+            center: coords,
+            bearing: 0,
+            pitch: 0,
+            zoom: 9,
+            padding: { top: 0, bottom: 0, left: 0, right: 0 },
+        });
     };
 
     const focusTruckInitial = (coords: [number, number], heading: number) => {
@@ -375,7 +408,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         isNorthActive.value = false;
         isCameraLocked.value = true;
 
-        easeCameraTo({
+        flyCameraTo({
             center: coords,
             bearing: heading,
             zoom: 9,
@@ -433,7 +466,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         targetCoords = [...coords] as [number, number];
         targetHeading = heading;
 
-        easeCameraTo({
+        flyCameraTo({
             center: coords,
             bearing: heading,
             zoom: 11,
@@ -452,7 +485,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         isHeadingActive.value = false;
         isCameraLocked.value = true;
 
-        easeCameraTo({
+        flyCameraTo({
             center: centerPos,
             pitch: 0,
             bearing: 0,
@@ -494,5 +527,6 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         startNavigationMode,
         resetTruck,
         focusTruckInitial,
+        easeToPoint,
     };
 };

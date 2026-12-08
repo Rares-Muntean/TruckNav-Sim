@@ -80,6 +80,11 @@ body,
 
 input {
     font-family: var(--app-font);
+
+    &:focus {
+        outline: none;
+        border: none;
+    }
 }
 
 .safe-side-right {

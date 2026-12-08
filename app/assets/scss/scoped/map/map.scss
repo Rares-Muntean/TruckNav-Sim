@@ -4,7 +4,7 @@
 // ----------------------> MAP <----------------------
 .map-container {
     width: 100vw;
-    height: 100dvh;
+    height: var(--locked-map-height, 100dvh);
 
     background-color: #272d39;
     touch-action: none;
@@ -22,7 +22,7 @@
     left: 0;
     width: 100vw;
 
-    height: calc(100dvh - env(safe-area-inset-top));
+    height: calc(var(--locked-map-height, 100dvh) - env(safe-area-inset-top));
     pointer-events: none;
     z-index: $ui-z-index;
 }

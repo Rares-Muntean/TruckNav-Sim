@@ -1,0 +1,149 @@
+.search-bar {
+    position: relative;
+    width: 100%;
+
+    padding: 6px 12px;
+    background-color: $primaryColor;
+    font-size: 1.5rem;
+
+    border-radius: $default-border-radius;
+    border: $el-border-design;
+    box-shadow: $el-box-shadow-design;
+}
+
+.form {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+
+    .search-icon {
+        width: 1.8rem;
+        height: 1.8rem;
+    }
+}
+
+.label {
+    display: flex;
+}
+
+.input {
+    flex: 1;
+    min-width: 0;
+}
+
+.clear-btn {
+    display: flex;
+    align-items: center;
+
+    .clear-icon {
+        width: 1.8rem;
+        height: 1.8rem;
+    }
+}
+
+.search-results {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    z-index: $search-results-index;
+
+    top: calc(100% + 0.4rem);
+    left: 0;
+    position: absolute;
+    width: 100%;
+
+    border: $el-border-design;
+    box-shadow: $el-box-shadow-design;
+    background-color: $primaryColor;
+
+    border-radius: $default-border-radius;
+
+    max-height: min(30rem, calc(100dvh - env(safe-area-inset-top) - 8rem));
+
+    overflow-y: auto;
+    flex: 1;
+    min-width: 0;
+
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.8rem 0;
+
+    @media (orientation: landscape), (min-width: 768px) {
+        max-height: min(
+            20rem,
+            calc(100dvh - env(safe-area-inset-top) - 7.5rem)
+        );
+    }
+}
+
+.search-item {
+    display: flex;
+    flex-direction: column;
+    padding: 3px 8px;
+    padding-top: 0;
+
+    gap: 0.8rem;
+}
+
+.search-content {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+}
+
+.icon-box {
+    width: 3rem;
+    height: 3rem;
+
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+
+    border-radius: $default-border-radius;
+}
+
+.result-icon {
+    width: 2rem;
+    height: 2rem;
+}
+
+.location-info {
+    flex: 1;
+    line-height: 1.25;
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+}
+
+.name-dist {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    white-space: nowrap;
+
+    .dist {
+        font-size: 1.3rem;
+        color: $white-font-text-muted;
+        opacity: 0.8;
+    }
+
+    .name {
+        overflow: hidden;
+        max-width: 73%;
+        text-overflow: ellipsis;
+    }
+}
+
+.city-country {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    font-size: 1.3rem;
+
+    color: $white-font-text-muted;
+    opacity: 0.8;
+}

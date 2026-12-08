@@ -39,6 +39,11 @@ const activeSettingsWindowView = ref<settingsView>("main");
 
 const hudBtnsRef = ref<HTMLElement | null>(null);
 
+// MAP LOCKING (for keyboard)
+const wrapperEl = shallowRef<HTMLElement | null>(null);
+const lockedMapHeight = ref<number | null>(null);
+let lastStableHeight = 0;
+
 // JOB STATE
 const currentJobKey = ref<string>("");
 
@@ -100,6 +105,7 @@ const {
     toggleNorthFollow,
     resumeCameraLock,
     focusTruckInitial,
+    easeToPoint,
 } = useMapCamera(map);
 
 const {
@@ -465,6 +471,10 @@ watch(loading, async (isLoading) => {
 });
 
 onMounted(async () => {
+    computeStableHeight();
+    window.addEventListener("resize", computeStableHeight);
+    window.addEventListener("orientationchange", handleOrientationChange);
+
     await loadLocationData();
     if (!mapEl.value) return;
     if (isElectron.value) {
@@ -557,6 +567,9 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener("resize", computeStableHeight);
+    window.removeEventListener("orientationchange", handleOrientationChange);
+
     stopTelemetry();
     destroyWorker();
 
@@ -567,6 +580,38 @@ onUnmounted(() => {
         map.value = null;
     }
 });
+
+function computeStableHeight() {
+    if (!isMobile.value || !wrapperEl.value) return;
+    const h = wrapperEl.value.clientHeight || window.innerHeight;
+
+    if (lockedMapHeight.value === null) {
+        lastStableHeight = h;
+    } else if (h >= lockedMapHeight.value - 2) {
+        lockedMapHeight.value = null;
+        lastStableHeight = h;
+    }
+}
+
+function handleFocusIn(e: FocusEvent) {
+    if (!isMobile.value) return;
+    if (e.target instanceof HTMLInputElement) {
+        lockedMapHeight.value =
+            lastStableHeight ||
+            wrapperEl.value?.clientHeight ||
+            window.innerHeight;
+    }
+}
+
+function handleFocusOut() {
+    if (!isMobile.value) return;
+    setTimeout(computeStableHeight, 350);
+}
+
+function handleOrientationChange() {
+    lockedMapHeight.value = null;
+    setTimeout(computeStableHeight, 300);
+}
 
 function resetJob() {
     const destCoords = findDestinationCoords();
@@ -788,6 +833,14 @@ watch(
         ref="wrapperEl"
         class="full-page-wrapper"
         :class="{ 'platform-mobile': isMobile }"
+        :style="
+            lockedMapHeight
+                ? { '--locked-map-height': `${lockedMapHeight}px` }
+                : undefined
+        "
+        @focusin="handleFocusIn"
+        @focusout="handleFocusOut"
+        @pointerdown="handleFocusIn"
     >
         <div ref="mapEl" class="map-container"></div>
 
@@ -804,6 +857,11 @@ watch(
                         type="turnCard"
                         class="maneuver-notifications-wrapper safe-side-left"
                     >
+                        <SearchBar
+                            :ease-to-point="easeToPoint"
+                            key="searchBar"
+                        />
+
                         <ManeuverCard
                             v-if="
                                 isNavigating && activeSettings.hasTurnNavigation
