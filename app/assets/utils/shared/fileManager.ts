@@ -144,6 +144,17 @@ export async function attemptDownload(
         });
 
         // Extracting
+        await Filesystem.rmdir({
+            path: extractPath,
+            directory: Directory.Data,
+            recursive: true,
+        }).catch(() => {});
+        await Filesystem.mkdir({
+            path: extractPath,
+            directory: Directory.Data,
+            recursive: true,
+        }).catch(() => {});
+
         const nativeZipPath = zipUri.uri.replace("file://", "");
         const nativeExtractPath = extractUri.uri.replace("file://", "");
 

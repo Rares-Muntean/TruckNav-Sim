@@ -67,6 +67,7 @@ export interface AppSettingsState {
     showBuildings: boolean;
     autoStartNav: boolean;
     fpsLimit: 0 | 30 | 60;
+    installedMapHashes: Record<string, string>;
 }
 
 const DEFAULT_PROFILE: GameProfile = {
@@ -119,6 +120,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
     mapElFontScale: 0,
     showBuildings: true,
     fpsLimit: 60,
+    installedMapHashes: {},
 };
 
 const STORAGE_KEY = "truck-nav-settings";

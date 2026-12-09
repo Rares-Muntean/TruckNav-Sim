@@ -10,8 +10,15 @@ import {
 import { generateTruckIcon } from "~/assets/utils/map/markers";
 import { anim } from "~/assets/utils/animations/anim";
 
+export interface mapsJsonData {
+    urls: string[];
+    size: number;
+    zipSha256: string;
+    updatedAt: string;
+}
+
 const { selectedGame, isBaseDownloaded } = useGameSelection();
-const { updateProfile, updateGlobal, activeSettings } = useSettings();
+const { settings, updateProfile, updateGlobal, activeSettings } = useSettings();
 const { isMobile, isElectron } = usePlatform();
 const { t } = useTranslations();
 
@@ -33,8 +40,11 @@ let truckAnimControl: ReturnType<typeof animate> | null = null;
 let trackResizeObserver: ResizeObserver | null = null;
 
 const downloadedMods = ref<Record<string, boolean>>({});
-
 const modSizes = ref<Record<string, string>>({});
+
+const mapsManifest = ref<{
+    maps: Record<string, mapsJsonData>;
+} | null>(null);
 
 function getModUrls(fileName: string) {
     return [
@@ -164,7 +174,8 @@ onMounted(async () => {
     }
 
     checkModStatuses();
-    await fetchModSizes();
+    await fetchMapsJson();
+    await checkForMapUpdates();
 });
 
 watch(isAppReady, (ready) => {
@@ -177,7 +188,7 @@ watch(selectedGame, async (newGame) => {
     if (newGame) {
         isBaseDownloaded.value = await isMapDownloaded(newGame);
         await checkModStatuses();
-        await fetchModSizes();
+        await fetchMapsJson();
     }
 });
 
@@ -237,13 +248,6 @@ watch(truckRef, (el) => {
     }
 });
 
-watch(selectedGame, async (newGame) => {
-    if (newGame) {
-        isBaseDownloaded.value = await isMapDownloaded(newGame);
-        await checkModStatuses();
-    }
-});
-
 watch(
     [
         () => activeSettings.value?.arrowColor,
@@ -267,26 +271,84 @@ function handlePanelEnter(el: Element, done: () => void) {
     }
 }
 
-async function fetchModSizes() {
+function applyMapsSizes() {
+    if (!mapsManifest.value?.maps) return;
+
     for (const mod of availableMods.value) {
-        if (modSizes.value[mod.id]) continue;
-        if (!mod.urls[0]) continue;
+        const key = mod.id === "none" ? selectedGame.value : mod.id;
+        const entry = key ? mapsManifest.value.maps[key] : undefined;
 
-        try {
-            const res = await fetch(mod.urls[0], { method: "HEAD" });
-            const bytes = res.headers.get("content-length");
-
-            if (bytes) {
-                const mb = (Number(bytes) / (1024 * 1024)).toFixed(1);
-                modSizes.value[mod.id] = mb;
-            }
-        } catch (e) {
-            console.warn(
-                `[Mod Size] Could not fetch size for ${mod.name} - ${mod.id}:`,
-                e,
-            );
+        if (entry?.size) {
+            modSizes.value[mod.id] = (entry.size / (1024 * 1024)).toFixed(1);
         }
     }
+}
+
+async function fetchMapsJson() {
+    const manifestUrls = [
+        `https://trucknavapp.com/maps-manifest.json?t=${Date.now()}`,
+        `https://raw.githubusercontent.com/Rares-Muntean/TruckNav-Maps/main/maps-manifest.json?t=${Date.now()}`,
+    ];
+
+    for (const url of manifestUrls) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+
+        try {
+            const res = await fetch(url, {
+                cache: "no-store",
+                signal: controller.signal,
+            });
+            if (!res.ok) continue;
+
+            const data = await res.json();
+            if (!data?.maps) continue;
+
+            mapsManifest.value = data;
+            applyMapsSizes();
+            return;
+        } catch (e) {
+            console.warn(`[Manifest] Failed on ${url}, trying fallback...`);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+}
+
+const installedTotalCount = ref(0);
+const outdatedMapIds = ref<string[]>([]);
+const showUpdateNotice = ref(false);
+const isUpdatingAll = ref(false);
+const updatingStatusText = ref("");
+
+async function checkForMapUpdates() {
+    if (!mapsManifest.value?.maps) return;
+
+    const mapIds = Object.keys(mapsManifest.value.maps);
+    const checks = await Promise.all(
+        mapIds.map(async (id) => ({
+            id,
+            installed: await isMapDownloaded(id),
+        })),
+    );
+
+    const installed = checks.filter((c) => c.installed).map((c) => c.id);
+    installedTotalCount.value = installed.length;
+
+    outdatedMapIds.value = installed.filter((id) => {
+        const remoteSha = mapsManifest.value?.maps[id]?.zipSha256;
+        const localSha = settings.value.installedMapHashes?.[id] || null;
+        return Boolean(remoteSha && localSha !== remoteSha);
+    });
+
+    if (outdatedMapIds.value.length > 0) {
+        showUpdateNotice.value = true;
+    }
+}
+
+function openUpdatesInModPanel() {
+    showUpdateNotice.value = false;
+    isModPanelOpen.value = true;
 }
 
 async function checkModStatuses() {
@@ -301,6 +363,51 @@ async function checkModStatuses() {
     }
 }
 
+async function updateAllMaps() {
+    if (
+        isDownloading.value ||
+        isUpdatingAll.value ||
+        !mapsManifest.value?.maps
+    ) {
+        return;
+    }
+
+    isUpdatingAll.value = true;
+    const queue = [...outdatedMapIds.value];
+
+    for (let i = 0; i < queue.length; i++) {
+        const id = queue[i];
+        if (!id) continue;
+
+        const entry = mapsManifest.value.maps[id];
+        if (!entry) continue;
+
+        updatingStatusText.value = `Updating (${i + 1}/${queue.length})`;
+        isDownloading.value = true;
+        downloadingId.value = id;
+        downloadProgress.value = 0;
+
+        const success = await downloadMapData(id, entry.urls, (percent) => {
+            downloadProgress.value = percent;
+        });
+
+        isDownloading.value = false;
+        downloadingId.value = null;
+
+        if (success) {
+            updateGlobal("installedMapHashes", {
+                ...(settings.value.installedMapHashes || {}),
+                [id]: entry.zipSha256,
+            });
+            outdatedMapIds.value = outdatedMapIds.value.filter((x) => x !== id);
+        }
+    }
+
+    updatingStatusText.value = "";
+    isUpdatingAll.value = false;
+    await checkModStatuses();
+}
+
 async function startDownload(mapId: string, zipUrls: string[]) {
     if (isDownloading.value) return;
 
@@ -309,9 +416,14 @@ async function startDownload(mapId: string, zipUrls: string[]) {
     downloadProgress.value = 0;
 
     const actualId = mapId === "none" ? selectedGame.value : mapId;
-    if (!actualId) return;
+    if (!actualId) {
+        isDownloading.value = false;
+        downloadingId.value = null;
+        return;
+    }
 
-    const success = await downloadMapData(mapId, zipUrls, (percent) => {
+    const urlsToUse = mapsManifest.value?.maps?.[actualId]?.urls || zipUrls;
+    const success = await downloadMapData(actualId, urlsToUse, (percent) => {
         downloadProgress.value = percent;
     });
 
@@ -319,6 +431,17 @@ async function startDownload(mapId: string, zipUrls: string[]) {
     downloadingId.value = null;
 
     if (success) {
+        const remoteSha = mapsManifest.value?.maps?.[actualId]?.zipSha256;
+        if (remoteSha) {
+            updateGlobal("installedMapHashes", {
+                ...(settings.value.installedMapHashes || {}),
+                [actualId]: remoteSha,
+            });
+            outdatedMapIds.value = outdatedMapIds.value.filter(
+                (x) => x !== actualId,
+            );
+        }
+
         if (mapId === "none" || mapId === selectedGame.value) {
             isBaseDownloaded.value = true;
             downloadedMods.value["none"] = true;
@@ -334,6 +457,13 @@ async function uninstallMap(mapId?: string) {
     if (!idToUninstall) return;
 
     await uninstallMapData(idToUninstall);
+
+    const nextHashes = { ...(settings.value.installedMapHashes || {}) };
+    delete nextHashes[idToUninstall];
+    updateGlobal("installedMapHashes", nextHashes);
+    outdatedMapIds.value = outdatedMapIds.value.filter(
+        (x) => x !== idToUninstall,
+    );
 
     if (mapId === "none" || !mapId) {
         isModPanelOpen.value = false;
@@ -629,6 +759,50 @@ const isModActive = (modId: string) => {
                     <p class="category-title">
                         {{ selectedGame }} {{ t("common.mods") }}
                     </p>
+
+                    <AnimTransition type="view">
+                        <div
+                            v-if="outdatedMapIds.length > 0 || isUpdatingAll"
+                            key="udipate-btn"
+                            class="update-all-wrapper"
+                        >
+                            <button
+                                class="btn nav-btn full-width"
+                                :disabled="isDownloading || isUpdatingAll"
+                                @click="updateAllMaps"
+                                v-press
+                            >
+                                <Icon name="lucide:refresh-cw" size="18" />
+                                <div class="is-updating" v-if="isUpdatingAll">
+                                    <span>
+                                        {{ updatingStatusText }}
+                                    </span>
+
+                                    <Icon
+                                        class="updating-dots"
+                                        name="svg-spinners:3-dots-fade"
+                                        size="18"
+                                    />
+                                </div>
+
+                                <span v-else>
+                                    Update All Maps ({{
+                                        outdatedMapIds.length
+                                    }})
+                                </span>
+                            </button>
+                        </div>
+
+                        <div v-else key="up-to-date" class="update-all-wrapper">
+                            <button
+                                class="btn dark nav-btn full-width downloaded"
+                            >
+                                <Icon name="lucide:cloud-check" size="18" />
+                                <span>All maps up to date</span>
+                            </button>
+                        </div>
+                    </AnimTransition>
+
                     <div class="mod-list-container">
                         <div
                             v-for="mod in availableMods"
@@ -733,6 +907,52 @@ const isModActive = (modId: string) => {
                 </div>
             </PopupPanel>
         </Transition>
+
+        <AnimTransition type="fade">
+            <div
+                v-if="showUpdateNotice && outdatedMapIds.length > 0"
+                class="update-notice-backdrop"
+                @click="showUpdateNotice = false"
+            />
+        </AnimTransition>
+
+        <AnimTransition type="pop">
+            <div
+                v-if="showUpdateNotice && outdatedMapIds.length > 0"
+                class="update-notice-wrapper"
+            >
+                <div class="update-notice-popup">
+                    <div class="update-notice-header">
+                        <Icon name="lucide:refresh-cw" size="18" />
+                        <span>Map Updates Available</span>
+                    </div>
+
+                    <p class="update-notice-text">
+                        {{ outdatedMapIds.length }} /
+                        {{ installedTotalCount }} installed maps have updates
+                        available.
+                    </p>
+
+                    <div class="update-notice-actions">
+                        <button
+                            class="btn nav-btn primary-color full-width"
+                            @click="showUpdateNotice = false"
+                            v-press
+                        >
+                            Close
+                        </button>
+
+                        <button
+                            class="btn nav-btn full-width"
+                            @click="openUpdatesInModPanel"
+                            v-press
+                        >
+                            Update
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </AnimTransition>
     </section>
 </template>
 
