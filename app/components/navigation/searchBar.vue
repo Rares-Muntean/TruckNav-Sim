@@ -6,8 +6,8 @@ import {
 import { getBearing } from "~/assets/utils/map/maths";
 import { cleanText } from "~/assets/utils/telemetry/helpers";
 
-const props = defineProps<{
-    easeToPoint: (coord: [number, number]) => void;
+const emit = defineEmits<{
+    (e: "click:searchItem", item: SearchItem): void;
 }>();
 
 export interface SearchItem {
@@ -98,9 +98,9 @@ onUnmounted(() => {
     }
 });
 
-function handleSearchItemClick(lng: number, lat: number) {
+function handleSearchItemClick(item: SearchItem) {
     isResultsOpen.value = false;
-    props.easeToPoint([lng, lat]);
+    emit("click:searchItem", item);
 }
 
 function getMatchRank(item: SearchItem, fullQuery: string): number {
@@ -225,7 +225,7 @@ function runSearch(query: string) {
                 <div
                     v-for="(item, index) in results"
                     class="search-item"
-                    @click="handleSearchItemClick(item.lng, item.lat)"
+                    @click="handleSearchItemClick(item)"
                 >
                     <div class="search-content">
                         <div

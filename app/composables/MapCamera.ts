@@ -338,6 +338,31 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         }
     };
 
+    const restoreCameraMode = (
+        mode: "north" | "heading",
+        pitch?: number,
+        zoom?: number,
+    ) => {
+        if (!map.value) return;
+        const centerPos = currentTruckCoords || targetCoords;
+        if (!centerPos) return;
+
+        if (autoLockTimer) clearTimeout(autoLockTimer);
+
+        isNorthActive.value = mode === "north";
+        isHeadingActive.value = mode === "heading";
+        isCameraLocked.value = true;
+
+        flyCameraTo({
+            center: centerPos,
+            bearing: mode === "heading" ? currentTruckHeading : 0,
+            pitch: pitch ?? map.value.getPitch(),
+            zoom: zoom ?? map.value.getZoom(),
+            duration: 2200,
+            padding: getPadding(),
+        });
+    };
+
     const resumeCameraLock = (isFollowButtonEnabled?: boolean) => {
         if (!map.value || !currentTruckCoords) return;
         const centerPos = currentTruckCoords || targetCoords;
@@ -372,7 +397,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         }
     };
 
-    const easeToPoint = (coords: [number, number]) => {
+    const easeToPoint = (coords: [number, number], zoom?: number) => {
         if (!map.value) return;
 
         if (autoLockTimer) {
@@ -389,7 +414,7 @@ export const useMapCamera = (map: Ref<Map | null>) => {
             center: coords,
             bearing: 0,
             pitch: 0,
-            zoom: 9,
+            zoom: zoom ?? 9,
             padding: { top: 0, bottom: 0, left: 0, right: 0 },
         });
     };
@@ -528,5 +553,6 @@ export const useMapCamera = (map: Ref<Map | null>) => {
         resetTruck,
         focusTruckInitial,
         easeToPoint,
+        restoreCameraMode,
     };
 };

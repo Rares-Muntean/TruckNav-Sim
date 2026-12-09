@@ -884,6 +884,13 @@ export const useRouteController = (
             map.value.addImage("destination-icon", pinImg, { pixelRatio: 2.5 });
         }
 
+        if (!map.value.hasImage("preview-pin-icon")) {
+            const previewImg = await generateDestinationIcon("#94a3b8");
+            map.value.addImage("preview-pin-icon", previewImg, {
+                pixelRatio: 2.5,
+            });
+        }
+
         map.value.addSource("alt-routes", {
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
@@ -1014,6 +1021,29 @@ export const useRouteController = (
             });
         }
 
+        if (!map.value.getSource("preview-pin-source")) {
+            map.value.addSource("preview-pin-source", {
+                type: "geojson",
+                data: { type: "FeatureCollection", features: [] },
+            });
+
+            map.value.addLayer({
+                id: "preview-pin-layer",
+                type: "symbol",
+                source: "preview-pin-source",
+                layout: {
+                    "icon-image": "preview-pin-icon",
+                    "icon-anchor": "bottom",
+                    "icon-size": 0.7,
+                    "icon-allow-overlap": true,
+                    "icon-ignore-placement": true,
+                },
+                paint: {
+                    "icon-opacity": 0.75,
+                },
+            });
+        }
+
         if (!map.value.hasImage("turn-arrow-icon")) {
             const arrowImg = new Image();
             arrowImg.onload = () =>
@@ -1102,7 +1132,77 @@ export const useRouteController = (
         }
     }
 
-    const lastRecalcTime = ref(0);
+    function setPreviewPin(coords: [number, number]) {
+        if (!map.value) return;
+
+        const source = map.value.getSource(
+            "preview-pin-source",
+        ) as maplibregl.GeoJSONSource;
+        if (!source) return;
+
+        source.setData({
+            type: "FeatureCollection",
+            features: [
+                {
+                    type: "Feature",
+                    geometry: { type: "Point", coordinates: coords },
+                    properties: {},
+                },
+            ],
+        });
+    }
+
+    function clearPreviewPin() {
+        if (!map.value) return;
+        deleteMapLibreData(map.value, "preview-pin-source");
+    }
+
+    async function findCandidateNodes(coord: [number, number]) {
+        for (const radius of [0.001, 0.003, 0.05, 0.1]) {
+            const candidates = await getClosestNodesInWorker(coord, 5, radius);
+            if (candidates && candidates.length > 0) return candidates;
+        }
+
+        return [];
+    }
+
+    async function calculatePreviewDistance(
+        targetCoords: [number, number],
+        truckCoords: [number, number],
+        truckHeading: number,
+        sdkScale: number,
+        avgSpeed: number,
+    ): Promise<number | null> {
+        if (!isWorkerReady.value) return null;
+
+        const startConfig = await findBestStartConfigurationInWorker(
+            truckCoords,
+            truckHeading,
+            50,
+        );
+        if (!startConfig) return null;
+
+        const candidates = await findCandidateNodes(targetCoords);
+        if (candidates.length === 0) return null;
+
+        const res: FinalPayload | null = await calculateMultiRouteInWorker(
+            startConfig.fromId,
+            [targetCoords],
+            [candidates],
+            truckHeading,
+            startConfig.type as "road" | "yard",
+            toRaw(activeSettings.value.ownedDlcs),
+            sdkScale,
+            avgSpeed,
+            activeSettings.value.routeMode,
+        );
+
+        if (!res || !res.displayPath || res.displayPath.length === 0)
+            return null;
+
+        const lastIdx = (res.displayPath.length - 1) * 3;
+        return Math.round(res.stats[lastIdx] ?? 0);
+    }
 
     /**
      * Calculates the truck's live map position on the route, updates navigation stats
@@ -1115,6 +1215,7 @@ export const useRouteController = (
      * @param avgSpeed - Current average speed of the truck forwarded to recalculation if off-route.
      * @returns Void if data is invalid to prevent crashes.
      */
+    const lastRecalcTime = ref(0);
     const updateRouteProgress = (
         truckCoords: [number, number],
         truckHeading: number,
@@ -1343,5 +1444,8 @@ export const useRouteController = (
         updateRouteProgress,
         clearRouteState,
         clearAlternativeRoutes,
+        setPreviewPin,
+        clearPreviewPin,
+        calculatePreviewDistance,
     };
 };
