@@ -42,7 +42,7 @@ const progressBarRef = ref<HTMLElement | null>(null);
 const stopsTimelineRef = ref<HTMLElement | null>(null);
 const countdown = ref(0);
 
-const activeView = ref<"stops" | "routes">("routes");
+const activeView = ref<"stops" | "routes" | "nearby">("routes");
 
 let progressAnim: ReturnType<typeof animate> | null = null;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -162,7 +162,12 @@ watch(
 watch(
     () => props.isNavigating,
     (navigating) => {
-        if (navigating) cancelAutoStart();
+        if (navigating) {
+            cancelAutoStart();
+            activeView.value = "nearby";
+        } else {
+            activeView.value = "routes";
+        }
     },
 );
 
@@ -282,15 +287,16 @@ const handleStartOrResume = () => {
                             <button
                                 @pointerdown.stop
                                 v-press
-                                class="nav-btn dark full-width sheet-nav-pill wip"
-                                v-on:click=""
+                                class="nav-btn dark full-width sheet-nav-pill"
+                                :class="{ active: activeView === 'nearby' }"
+                                v-on:click="changeView('nearby')"
                             >
                                 <Icon
-                                    name="lucide:construction"
+                                    name="lucide:fuel"
                                     size="16"
                                     class="icon"
                                 />
-                                <span>Soon</span>
+                                <span>{{ t("sheetSlide.nearby") }}</span>
                             </button>
                         </div>
                     </div>
@@ -322,6 +328,13 @@ const handleStartOrResume = () => {
                             :route-options="routeOptions"
                             :is-route-active="isRouteActive"
                             v-show="activeView === 'routes'"
+                            :key="activeView"
+                        />
+                    </AnimTransition>
+
+                    <AnimTransition type="view">
+                        <NearbyView
+                            v-show="activeView === 'nearby'"
                             :key="activeView"
                         />
                     </AnimTransition>

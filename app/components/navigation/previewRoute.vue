@@ -1,6 +1,4 @@
 <script lang="ts" setup>
-import type { SearchItem } from "./searchBar.vue";
-
 const { t } = useTranslations();
 
 const props = defineProps<{

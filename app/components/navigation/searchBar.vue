@@ -6,22 +6,6 @@ import {
 import { getBearing } from "~/assets/utils/map/maths";
 import { cleanText } from "~/assets/utils/telemetry/helpers";
 
-const emit = defineEmits<{
-    (e: "click:searchItem", item: SearchItem): void;
-}>();
-
-export interface SearchItem {
-    category: string;
-    city?: string;
-    name: string;
-    token: string;
-    country: string;
-    lng: number;
-    lat: number;
-    sprite?: string;
-    searchText: string;
-}
-
 const categoryIcons: Record<
     string,
     { icon: string; color: string; fontColor: string }
@@ -61,15 +45,15 @@ const categoryIcons: Record<
     },
 };
 
-const { searchData } = useCityData();
-const { truckCoords, truckHeading } = useEtsTelemetry();
-const { settings } = useSettings();
-const { mapScaleConfig } = useCityData();
+const { truckCoords } = useEtsTelemetry();
+const { getItemDistanceKm, searchItems } = useSearch();
 const { kmToUserUnits, distanceUnit } = useUnitConversion();
 
 const searchQuery = ref("");
 const isResultsOpen = ref(false);
 const results = shallowRef<SearchItem[]>([]);
+
+const previewLocation = inject<(item: SearchItem) => void>("previewLocation");
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -87,7 +71,8 @@ watch(searchQuery, (newV) => {
     }
 
     searchTimer = setTimeout(() => {
-        runSearch(query);
+        results.value = searchItems(query);
+        isResultsOpen.value = results.value.length > 0;
     }, 180);
 });
 
@@ -100,88 +85,14 @@ onUnmounted(() => {
 
 function handleSearchItemClick(item: SearchItem) {
     isResultsOpen.value = false;
-    emit("click:searchItem", item);
+    previewLocation?.(item);
 }
 
-function getMatchRank(item: SearchItem, fullQuery: string): number {
-    const name = cleanText(item.name).toLowerCase();
-    const isCity = item.category === "city";
+function getApproximateDistString(item: SearchItem): string | null {
+    const km = getItemDistanceKm(item, false);
+    if (km === null) return null;
 
-    if (name === fullQuery) return isCity ? 0 : 1;
-    if (name.startsWith(fullQuery)) return isCity ? 2 : 3;
-    if (name.includes(fullQuery)) return 4;
-    return 5;
-}
-
-function getApproximateDistString(x: number, y: number): string | null {
-    if (!truckCoords.value) return null;
-
-    const truckPos = truckCoords.value;
-    const isAts = settings.value.selectedGame === "ats";
-    const [tx, tz] = isAts
-        ? convertGeoToAts(truckPos[0], truckPos[1])
-        : convertGeoToEts2(truckPos[0], truckPos[1]);
-
-    const [dx, dz] = isAts ? convertGeoToAts(x, y) : convertGeoToEts2(x, y);
-    const rawMeters = Math.hypot(dx - tx, dz - tz);
-    const km = Math.round((rawMeters * mapScaleConfig.value.ruralScale) / 1000);
-
-    return `${kmToUserUnits(km)} ${distanceUnit.value}`;
-}
-
-function runSearch(query: string) {
-    const terms = cleanText(query).toLowerCase().split(" ");
-    if (terms.length === 0) {
-        results.value = [];
-        return;
-    }
-
-    const fullQuery = terms.join(" ");
-    const truckPos = truckCoords.value;
-    const heading = truckHeading.value;
-    const isAts = settings.value.selectedGame === "ats";
-    const [tx, tz] = truckPos
-        ? isAts
-            ? convertGeoToAts(truckPos[0], truckPos[1])
-            : convertGeoToEts2(truckPos[0], truckPos[1])
-        : [0, 0];
-
-    const matches: { item: SearchItem; rank: number; dist: number }[] = [];
-
-    for (const item of searchData.value) {
-        if (!terms.every((t) => item.searchText.includes(t))) continue;
-
-        const rank = getMatchRank(item, fullQuery);
-        let dist = 0;
-
-        if (truckPos) {
-            const [dx, dz] = isAts
-                ? convertGeoToAts(item.lng, item.lat)
-                : convertGeoToEts2(item.lng, item.lat);
-            dist =
-                (Math.hypot(dx - tx, dz - tz) *
-                    mapScaleConfig.value.ruralScale) /
-                1000;
-
-            if (heading !== null && heading !== undefined) {
-                const bearing = getBearing(truckPos, [item.lng, item.lat]);
-                let diff = Math.abs(heading - bearing);
-                if (diff > 180) diff = 360 - diff;
-
-                if (diff > 95) dist += 60;
-            }
-        }
-
-        matches.push({ item, rank, dist });
-    }
-
-    matches.sort((a, b) => {
-        if (a.rank !== b.rank) return a.rank - b.rank;
-        return a.dist - b.dist;
-    });
-
-    results.value = matches.slice(0, 25).map((m) => m.item);
-    isResultsOpen.value = results.value.length > 0;
+    return `${kmToUserUnits(Math.round(km))} ${distanceUnit.value}`;
 }
 </script>
 
@@ -249,7 +160,7 @@ function runSearch(query: string) {
                             <div class="name-dist">
                                 <span class="name">{{ item.name }}</span>
                                 <span class="dist" v-if="truckCoords">{{
-                                    getApproximateDistString(item.lng, item.lat)
+                                    getApproximateDistString(item)
                                 }}</span>
                             </div>
 

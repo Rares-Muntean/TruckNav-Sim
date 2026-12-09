@@ -7,7 +7,6 @@ import type { WorkerCityArea } from "~/assets/utils/routing/routeStats";
 import { getMapFileUrl } from "~/assets/utils/shared/fileManager";
 import countryList from "country-list";
 import states from "us-state-converter";
-import type { SearchItem } from "~/components/navigation/searchBar.vue";
 import { cleanText } from "~/assets/utils/telemetry/helpers";
 
 // --- Types ---

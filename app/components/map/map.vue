@@ -17,7 +17,6 @@ import {
 } from "~/assets/utils/telemetry/helpers";
 import { anim } from "~/assets/utils/animations/anim";
 import { useVoiceNavigation } from "~/composables/VoiceNavigation";
-import type { SearchItem } from "../navigation/searchBar.vue";
 
 const emit = defineEmits(["goHome"]);
 
@@ -141,6 +140,8 @@ const {
     setPreviewPin,
     calculatePreviewDistance,
 } = useRouteController(map, nodeCoords, stopNavigationMode, isNavigating);
+
+provide("previewLocation", handleSearchItemClick);
 
 // Settings Controller
 const { activeSettings, settings } = useSettings();
@@ -957,10 +958,7 @@ watch(
                         type="turnCard"
                         class="maneuver-notifications-wrapper safe-side-left"
                     >
-                        <SearchBar
-                            @click:search-item="handleSearchItemClick"
-                            key="searchBar"
-                        />
+                        <SearchBar key="searchBar" />
 
                         <ManeuverCard
                             v-if="

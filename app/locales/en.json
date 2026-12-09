@@ -178,7 +178,10 @@
     },
     "sheetSlide": {
         "routes": "Routes",
-        "stops": "Stops"
+        "stops": "Stops",
+        "nearby": "Nearby",
+        "quickRoute": "Quick Route",
+        "routeModes": "Route Modes"
     },
     "languages": {
         "czech": "Czech",

@@ -65,7 +65,7 @@ function changeRouteMode(mode: RouteMode) {
 <template>
     <div class="category-wrapper content-routes">
         <p class="category-title small">
-            {{ t("sheetSlide.routes") }}
+            {{ t("sheetSlide.routeModes") }}
         </p>
 
         <AnimTransitionGroup
