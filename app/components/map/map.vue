@@ -24,6 +24,7 @@ const emit = defineEmits(["goHome"]);
 const mapEl = shallowRef<HTMLElement | null>(null);
 const map = shallowRef<maplibregl.Map | null>(null);
 const isClickingEnabled = ref(true);
+const isSearchBarOn = ref(true);
 const isAddingStopMode = ref(false);
 const lastRememberedCameraPos = ref<{
     pitch?: number;
@@ -289,6 +290,11 @@ watch(
         updateMarkerImage(newTruckImg.src);
     },
 );
+
+watch(isNavigating, (newV) => {
+    if (newV) isSearchBarOn.value = false;
+    else isSearchBarOn.value = true;
+});
 
 watch(
     () => activeSettings.value.themeColor,
@@ -686,6 +692,10 @@ function toggleEnableClicking() {
     notificationPing.value++;
 }
 
+function toggleSearchBar() {
+    isSearchBarOn.value = !isSearchBarOn.value;
+}
+
 const toggleAddStopClicked = () => {
     isAddingStopMode.value = !isAddingStopMode.value;
 
@@ -958,7 +968,7 @@ watch(
                         type="turnCard"
                         class="maneuver-notifications-wrapper safe-side-left"
                     >
-                        <SearchBar key="searchBar" />
+                        <SearchBar v-if="isSearchBarOn" key="searchBar" />
 
                         <ManeuverCard
                             v-if="
@@ -1079,6 +1089,14 @@ watch(
                                 name="lucide:pointer-off"
                                 class="icon"
                             />
+                        </HudButton>
+
+                        <HudButton
+                            :class="isSearchBarOn ? 'theme-color' : ''"
+                            v-if="isNavigating"
+                            :onClick="toggleSearchBar"
+                        >
+                            <Icon name="lucide:search" class="icon" />
                         </HudButton>
 
                         <HudButton
